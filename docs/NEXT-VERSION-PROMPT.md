@@ -168,6 +168,10 @@ Keep this list current. Anything pushed out of v2 goes here, so it is never lost
 - **Hosting (decided 2026-12-20):** build and fully test everything on the user's PC first; actual hosting is the **very last step, done by someone else**. So the deliverable must be hand-off ready: all parts as container images, one `compose.yaml`, all settings from environment variables, automatic HTTPS (Caddy), daily database backup, low-disk pause, and a short **deploy guide** for whoever hosts it. Target server: one Linux machine, ~64 GB RAM, 8–16 cores, 250+ GB SSD, Docker Compose (no Kubernetes). Suggested provider: Hetzner, unless the company has a cloud account or spare server. While on the PC, teammates reach the site through a Cloudflare Tunnel (free, fixed address, no password file) instead of ngrok. Blocker for any move: the source/recipe of the `figma-docker-test:v2` base image.
 - **Claude account:** one **subscription** account for the whole machine, as in the POC (user's decision, 2026-12-20). Risks told to the user: subscriptions are meant for one person, so powering a shared team tool may not fit Anthropic's terms (user to check); all jobs share one usage limit. Design for it: when Claude reports a usage limit, the queue **pauses** and resumes after the reset, and jobs are not failed; Claude login sits behind one small "Claude auth" setting, so switching to an API key later is a settings change. The estimated cost per job is still read from Claude Code's result and stored per project/user.
 
+## 4d. Spec written (2026-12-20)
+
+All open points below were decided and written into **`docs/spec.md`** (section 9 lists the new decisions). Next: the user approves the spec, then Step B phase 1.
+
 ## 5. Still open: you propose, the user approves
 
 > **How the user wants decisions made (2026-12-20):** the user is not an Android, frontend or backend developer. **Decide** using best practices and clean code, explain the choice simply, and ask only for a veto. Anything that would grow the scope goes to section 4b, not into v2.

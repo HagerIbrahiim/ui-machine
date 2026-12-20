@@ -1,0 +1,172 @@
+/**
+ * The shapes shared by the whole machine, and the interfaces ("seams") that keep the core
+ * free of any provider, design tool or UI stack. Nothing here knows about Android.
+ */
+
+/** One Figma frame the user picked, and the state name they gave it. */
+export interface StateFrame {
+  nodeId: string;
+  state: string;
+  isDefault: boolean;
+}
+
+/** Where the code goes: a new branch from a base, or a developer's own existing branch. */
+export type Target = { kind: 'new-branch'; base: string } | { kind: 'existing-branch'; branch: string };
+
+export interface JobRequest {
+  id: string;
+  /** Provider-specific repo id, e.g. "trianglz/mobil_care" or a local path. */
+  repo: string;
+  requester: string;
+  target: Target;
+  figmaUrl: string;
+  frames: StateFrame[];
+  screenName: string;
+  module?: string;
+  notes?: string;
+}
+
+// ---------------------------------------------------------------- git providers
+
+export interface PullRequestInput {
+  repo: string;
+  source: string;
+  target: string;
+  title: string;
+  body: string;
+}
+
+export interface GitProvider {
+  readonly id: string;
+  /** A URL git can clone and push with. It may hold a token: never log it. */
+  remoteUrl(repo: string): Promise<string>;
+  openPullRequest(pr: PullRequestInput): Promise<{ url: string }>;
+  /** A link to a file on a branch, for pictures in the PR description. */
+  fileUrl(repo: string, branch: string, path: string): string;
+}
+
+// ---------------------------------------------------------------- design source
+
+export interface ExportedFrame {
+  nodeId: string;
+  /** Design Twin screen JSON, relative to the repo root. */
+  screenFile: string;
+  /** Figma's own picture of the frame, relative to the repo root, if Figma gave one. */
+  referencePng: string | null;
+}
+
+export interface DesignSource {
+  /** Exports the frames into `<repoDir>/design/` (Design Twin layout). */
+  exportFrames(req: { figmaUrl: string; nodeIds: string[]; repoDir: string }): Promise<ExportedFrame[]>;
+}
+
+// ---------------------------------------------------------------- measurements (same for every adapter)
+
+export type Severity = 'high' | 'medium' | 'low';
+
+export interface Delta {
+  severity: Severity;
+  nodeId: string;
+  name?: string;
+  field: string;
+  expected: unknown;
+  actual: unknown;
+}
+
+export interface StateMeasure {
+  state: string;
+  nodeId: string;
+  verdict: 'pass' | 'fail';
+  headline: string;
+  deltas: Delta[];
+  /** Relative to the job's output folder. */
+  renderPng: string | null;
+  sideBySidePng: string | null;
+}
+
+export type RenderOutcome =
+  | { ok: true; states: StateMeasure[]; log: string }
+  | { ok: false; kind: 'build-failed' | 'draw-failed' | 'compare-failed'; log: string };
+
+// ---------------------------------------------------------------- adapters
+
+export interface ProjectInfo {
+  repoDir: string;
+  module: string;
+  frames: Array<StateFrame & ExportedFrame>;
+  locale: string | null;
+  testTask: string | null;
+  theme: string | null;
+}
+
+export interface Adapter {
+  /** Matches `stack:` in `.ui-machine/config.yaml`, e.g. "android-compose". */
+  readonly id: string;
+  /** Docker image of the build box. */
+  readonly buildImage: string;
+  /** Paths the agent must never change, on top of the project's own list. */
+  readonly forbiddenDefaults: readonly string[];
+  detect(repoDir: string): Promise<boolean>;
+  listModules(repoDir: string): Promise<string[]>;
+  defaultModule(modules: string[]): string | undefined;
+  /** Writes the stack-specific render files (never committed) for every state. */
+  prepare(project: ProjectInfo): Promise<void>;
+  /** Stack-specific part of Claude's instructions. */
+  agentInstructions(project: ProjectInfo): string;
+  /** Paths written by `prepare` and by the design export, kept out of commits. */
+  readonly scratchPaths: readonly string[];
+  /** True when a failed build looks like a refused download of private libraries. */
+  looksLikeMissingSecrets(buildLog: string): boolean;
+}
+
+// ---------------------------------------------------------------- job boxes
+
+export interface AgentResult {
+  exitCode: number;
+  finalMessage: string;
+  costUsd: number | null;
+  usageLimited: boolean;
+}
+
+export interface JobBoxes {
+  firstBuild(): Promise<RenderOutcome>;
+  /** Final measurement of every state, without Claude. */
+  render(): Promise<RenderOutcome>;
+  runAgent(prompt: string): Promise<AgentResult>;
+  dispose(): Promise<void>;
+}
+
+export interface Sandbox {
+  start(opts: {
+    jobId: string;
+    adapter: Adapter;
+    project: ProjectInfo;
+    secrets: Record<string, string>;
+    claudeEnv: Record<string, string>;
+  }): Promise<JobBoxes>;
+}
+
+// ---------------------------------------------------------------- secrets and Claude
+
+export interface SecretsBox {
+  /** Values for the build box only. Never given to the agent box. */
+  forProject(repo: string): Promise<Record<string, string>>;
+}
+
+export interface ClaudeAuth {
+  /** Environment for the agent box to log in to Claude. */
+  env(): Promise<Record<string, string>>;
+}
+
+// ---------------------------------------------------------------- results
+
+export interface JobResult {
+  status: 'done' | 'stopped';
+  reason?: string;
+  branch?: string;
+  prUrl?: string;
+  states: StateMeasure[];
+  decisions: string;
+  costUsd: number | null;
+  minutes: number;
+}

@@ -1,0 +1,24 @@
+// Adds the drawing tools to ONE module's unit tests, from outside the repo. Nothing in the repo changes.
+// Env: UI_MODULE (e.g. "common" or "feature:home"), HARNESS_DIR, RENDER_JAVA (optional).
+def target = ':' + (System.getenv('UI_MODULE') ?: 'app')
+def harness = System.getenv('HARNESS_DIR') ?: '/opt/uim/harness'
+allprojects { p ->
+    if (p.path != target) return
+    def setUp = {
+        p.android.sourceSets.test.java.srcDirs(harness, "${p.rootDir}/design/render")
+        p.android.sourceSets.test.kotlin.srcDirs(harness, "${p.rootDir}/design/render")
+        p.android.testOptions.unitTests.includeAndroidResources = true
+        p.android.testOptions.unitTests.all {
+            def java = System.getenv('RENDER_JAVA')
+            if (java) executable = java   // Robolectric needs a recent JDK for recent Android versions
+            maxHeapSize = '2g'
+        }
+    }
+    p.plugins.withId('com.android.library', setUp)
+    p.plugins.withId('com.android.application', setUp)
+    p.afterEvaluate {
+        p.dependencies.add('testImplementation', 'org.robolectric:robolectric:4.18.1')
+        p.dependencies.add('testImplementation', 'androidx.compose.ui:ui-test-junit4')
+        p.dependencies.add('debugImplementation', 'androidx.compose.ui:ui-test-manifest')
+    }
+}

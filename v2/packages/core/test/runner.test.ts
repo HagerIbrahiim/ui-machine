@@ -1,0 +1,251 @@
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { describe, expect, it } from 'vitest';
+import { fakeAdapter } from '@uim/adapter-fake';
+import {
+  Masker,
+  MaskedLogger,
+  REPORTS_BRANCH,
+  UsageLimitError,
+  runJob,
+  type AgentResult,
+  type JobBoxes,
+  type JobRequest,
+  type PullRequestInput,
+  type RenderOutcome,
+  type RunnerDeps,
+} from '@uim/core';
+import { makeRemote, sh, tempDir } from './helpers.ts';
+
+const SECRET = 'very-secret-token-123';
+
+interface Harness {
+  deps: RunnerDeps;
+  remote: string;
+  prs: PullRequestInput[];
+  logs: string[];
+  sandboxCalls: Array<{ secrets: Record<string, string>; claudeEnv: Record<string, string> }>;
+  prompts: string[];
+}
+
+function setup(
+  opts: {
+    files?: Record<string, string>;
+    agent?: (repoDir: string) => Partial<AgentResult>;
+    firstBuild?: RenderOutcome;
+  } = {},
+): Harness {
+  const remote = makeRemote(opts.files ?? { 'fake-stack': '', 'common/A.txt': 'a', 'feature/B.txt': 'b' });
+  const jobsRoot = tempDir('uim-jobs-');
+  const prs: PullRequestInput[] = [];
+  const logs: string[] = [];
+  const sandboxCalls: Harness['sandboxCalls'] = [];
+  const prompts: string[] = [];
+  const masker = new Masker([SECRET]);
+
+  const deps: RunnerDeps = {
+    jobsRoot,
+    adapters: [fakeAdapter()],
+    log: new MaskedLogger(masker, (kind, line) => logs.push(`${kind}: ${line}`)),
+    secrets: { forProject: async () => ({ PRIVATE_LIBS_TOKEN: SECRET }) },
+    claude: { env: async () => ({ CLAUDE_CODE_OAUTH_TOKEN: 'claude-token' }) },
+    git: {
+      id: 'local',
+      remoteUrl: async () => remote,
+      openPullRequest: async (pr) => {
+        prs.push(pr);
+        return { url: `local://pr/${prs.length}` };
+      },
+      fileUrl: (_repo, branch, path) => `local://${branch}/${path}`,
+    },
+    design: {
+      exportFrames: async ({ nodeIds, repoDir }) => {
+        mkdirSync(join(repoDir, 'design', 'export'), { recursive: true });
+        return nodeIds.map((nodeId) => {
+          const file = `design/export/${nodeId.replace(':', '_')}.json`;
+          writeFileSync(join(repoDir, file), '{}');
+          return { nodeId, screenFile: file, referencePng: null };
+        });
+      },
+    },
+    sandbox: {
+      start: async ({ jobId, project, secrets, claudeEnv }) => {
+        sandboxCalls.push({ secrets, claudeEnv });
+        const outDir = join(jobsRoot, jobId, 'out');
+        const boxes: JobBoxes = {
+          firstBuild: async () => opts.firstBuild ?? { ok: true, states: [], log: 'ok' },
+          render: async () => {
+            const states = project.frames.map((f) => {
+              mkdirSync(join(outDir, f.state), { recursive: true });
+              writeFileSync(join(outDir, f.state, 'side-by-side.png'), 'png');
+              return {
+                state: f.state,
+                nodeId: f.nodeId,
+                verdict: 'pass' as const,
+                headline: 'no differences',
+                deltas: [],
+                renderPng: null,
+                sideBySidePng: `${f.state}/side-by-side.png`,
+              };
+            });
+            return { ok: true, states, log: '' };
+          },
+          runAgent: async (prompt) => {
+            prompts.push(prompt);
+            const custom = opts.agent?.(project.repoDir) ?? {};
+            if (!opts.agent) writeFileSync(join(project.repoDir, 'common', 'Screen.txt'), 'screen');
+            return { exitCode: 0, finalMessage: 'Built it.', costUsd: 0.5, usageLimited: false, ...custom };
+          },
+          dispose: async () => {},
+        };
+        return boxes;
+      },
+    },
+  };
+  return { deps, remote, prs, logs, sandboxCalls, prompts };
+}
+
+function request(over: Partial<JobRequest> = {}): JobRequest {
+  return {
+    id: 'job-20261220-abcdef',
+    repo: 'team/app',
+    requester: 'ahmed',
+    target: { kind: 'new-branch', base: 'main' },
+    figmaUrl: 'https://www.figma.com/design/KEY123/App?node-id=1-1',
+    frames: [
+      { nodeId: '1-2', state: 'Won', isDefault: true },
+      { nodeId: '1-3', state: 'Lost', isDefault: false },
+    ],
+    screenName: 'Challenge Card',
+    ...over,
+  };
+}
+
+describe('runJob', () => {
+  it('builds, pushes a new branch, the pictures, and opens a PR', async () => {
+    const h = setup();
+    const result = await runJob(request(), h.deps);
+
+    expect(result.status).toBe('done');
+    expect(result.branch).toBe('ui-machine/challenge-card-abcdef');
+    const files = sh(h.remote, 'ls-tree', '-r', '--name-only', result.branch!);
+    expect(files.split('\n')).toContain('common/Screen.txt');
+    expect(files).not.toContain('design/'); // machine scratch files are never committed
+    const pics = sh(h.remote, 'ls-tree', '-r', '--name-only', REPORTS_BRANCH);
+    expect(pics.split('\n')).toEqual([
+      'job-20261220-abcdef/Lost/side-by-side.png',
+      'job-20261220-abcdef/Won/side-by-side.png',
+    ]);
+
+    expect(h.prs).toHaveLength(1);
+    expect(h.prs[0]).toMatchObject({ source: result.branch, target: 'main', title: 'UI: Challenge Card' });
+    expect(h.prs[0]!.body).toContain(`local://${REPORTS_BRANCH}/job-20261220-abcdef/Won/side-by-side.png`);
+  });
+
+  it('gives secrets to the build side only, and never to Claude or the logs', async () => {
+    const h = setup({
+      firstBuild: { ok: false, kind: 'build-failed', log: `401 Unauthorized with ${SECRET}` },
+    });
+    const result = await runJob(request(), h.deps);
+
+    expect(h.sandboxCalls[0]!.secrets).toEqual({ PRIVATE_LIBS_TOKEN: SECRET });
+    expect(JSON.stringify(h.sandboxCalls[0]!.claudeEnv)).not.toContain(SECRET);
+    expect(result.reason).toContain('Ask your team lead to add build secrets');
+    expect(h.logs.join('\n')).not.toContain(SECRET);
+    expect(h.logs.join('\n')).toContain('401 Unauthorized with ••••');
+  });
+
+  it('passes the whole state list to the adapter and to Claude', async () => {
+    const h = setup();
+    await runJob(request(), h.deps);
+    expect(h.prompts[0]).toContain('| Won (default) | 1:2 |');
+    expect(h.prompts[0]).toContain('| Lost | 1:3 |');
+  });
+
+  it("opens the PR into the developer's existing branch", async () => {
+    const h = setup();
+    const result = await runJob(request({ target: { kind: 'existing-branch', branch: 'main' } }), h.deps);
+    expect(result.status).toBe('done');
+    expect(h.prs[0]!.target).toBe('main');
+  });
+
+  it('stops, and pushes nothing, when a forbidden file changed', async () => {
+    const h = setup({
+      agent: (repoDir) => {
+        writeFileSync(join(repoDir, 'common', 'Screen.txt'), 'screen');
+        mkdirSync(join(repoDir, 'build-config'));
+        writeFileSync(join(repoDir, 'build-config', 'x'), 'changed');
+        return {};
+      },
+    });
+    const result = await runJob(request(), h.deps);
+    expect(result).toMatchObject({ status: 'stopped' });
+    expect(result.reason).toContain('build-config/x');
+    expect(h.prs).toHaveLength(0);
+    expect(sh(h.remote, 'branch', '--list', 'ui-machine/*')).toBe('');
+  });
+
+  it('stops when the module does not exist', async () => {
+    const h = setup();
+    const result = await runJob(request({ module: 'nope' }), h.deps);
+    expect(result.reason).toBe('module "nope" does not exist. Modules: common, feature.');
+  });
+
+  it('stops on an invalid .ui-machine/config.yaml', async () => {
+    const h = setup({
+      files: { 'fake-stack': '', 'common/A.txt': 'a', '.ui-machine/config.yaml': 'colour: red\n' },
+    });
+    const result = await runJob(request(), h.deps);
+    expect(result.reason).toContain('.ui-machine/config.yaml is invalid');
+  });
+
+  it('stops when the stack is unknown', async () => {
+    const h = setup({ files: { 'README.md': 'x' } });
+    const result = await runJob(request(), h.deps);
+    expect(result.reason).toContain('could not tell which UI stack');
+  });
+
+  it('stops when Claude says it must stop', async () => {
+    const h = setup({ agent: () => ({ finalMessage: 'STOPPED: rules A and B contradict.\nMore text.' }) });
+    const result = await runJob(request(), h.deps);
+    expect(result.reason).toBe('Claude stopped: rules A and B contradict.');
+  });
+
+  it('stops when Claude changed nothing', async () => {
+    const h = setup({ agent: () => ({ exitCode: 1 }) });
+    const result = await runJob(request(), h.deps);
+    expect(result.reason).toBe('Claude changed nothing (exit code 1).');
+  });
+
+  it('passes a usage limit up so the queue can pause', async () => {
+    const h = setup({ agent: () => ({ usageLimited: true, finalMessage: 'limit reached' }) });
+    await expect(runJob(request(), h.deps)).rejects.toThrow(UsageLimitError);
+  });
+
+  it('stops when the link is from another Figma file than the open one', async () => {
+    const h = setup();
+    h.deps.openFigmaFileKey = async () => 'OTHER';
+    const result = await runJob(request(), h.deps);
+    expect(result.reason).toContain('another Figma file');
+    expect(existsSync(join(h.deps.jobsRoot, 'job-20261220-abcdef'))).toBe(false);
+  });
+
+  it('stops with a clear reason when the Figma box is down', async () => {
+    const h = setup();
+    h.deps.openFigmaFileKey = async () => {
+      throw new Error('fetch failed');
+    };
+    const result = await runJob(request(), h.deps);
+    expect(result.reason).toBe(
+      "the Figma box cannot be reached (fetch failed). Ask the machine's admin to check it.",
+    );
+  });
+
+  it('keeps the job folder readable after a stop', async () => {
+    const h = setup();
+    await runJob(request({ module: 'nope' }), h.deps);
+    expect(
+      readFileSync(join(h.deps.jobsRoot, 'job-20261220-abcdef', 'repo', 'common', 'A.txt'), 'utf8'),
+    ).toBe('a');
+  });
+});

@@ -1,0 +1,56 @@
+# UI Machine v2, phase 1: the core engine run from a command line.
+# Build the images:   docker compose --profile images build
+# Start the boxes:    docker compose up -d figma egress
+# Run one job:        docker compose run --rm worker run --repo /repos/repo.git --figma "<link>" --frame 1:2=Won* --name "Card" --base release-18
+name: uim
+services:
+  figma:
+    build: { context: .., dockerfile: v2/images/figma/Dockerfile }
+    image: uim-figma
+    shm_size: 1g
+    mem_limit: 4g
+    ulimits: { core: 1 }
+    ports: ['${FIGMA_SCREEN:-127.0.0.1:6080}:6080']
+    environment: { FIGMA_FILE_URL: '${FIGMA_FILE_URL}' }
+    volumes: ['figma-login:/home/app/.config']
+    restart: unless-stopped
+
+  egress:
+    build: { context: .., dockerfile: v2/images/egress/Dockerfile }
+    image: uim-egress
+    container_name: uim-egress
+    restart: unless-stopped
+
+  worker:
+    build: { context: .., dockerfile: v2/images/worker/Dockerfile }
+    image: uim-worker
+    profiles: [cli]
+    environment:
+      UIM_JOBS_ROOT: /jobs
+      UIM_JOBS_VOLUME: uim-jobs
+      UIM_GRADLE_VOLUME: uim-gradle-w1
+      UIM_GRADLE_RO_CACHE: '${GRADLE_CACHE:-}'
+      UIM_FIGMA_BOX_URL: http://figma:7080
+      UIM_SECRETS_FILE: '${SECRETS_FILE:+/run/secrets/project.env}'
+      UIM_CLAUDE_TOKEN_FILE: /run/secrets/claude-token
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - uim-jobs:/jobs
+      - '${TEST_REPO:?set TEST_REPO in v2/.env}:/repos/repo.git'
+      - '${CLAUDE_TOKEN_FILE:?set CLAUDE_TOKEN_FILE in v2/.env}:/run/secrets/claude-token:ro'
+      - '${SECRETS_FILE:-/dev/null}:/run/secrets/project.env:ro'
+
+  # Images the worker starts per job. Built only, never run by compose.
+  build-compose:
+    build: { context: .., dockerfile: v2/images/build-compose/Dockerfile }
+    image: uim-build-compose
+    profiles: [images]
+  agent:
+    build: { context: .., dockerfile: v2/images/agent/Dockerfile }
+    image: uim-agent
+    profiles: [images]
+
+volumes:
+  figma-login: { external: true, name: figma-docker-test-login2 }
+  uim-jobs: { name: uim-jobs }
+  uim-gradle-w1: { name: uim-gradle-w1 }

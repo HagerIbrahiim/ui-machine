@@ -1,0 +1,7 @@
+# Build context for v2 images (the POC images use their own folders as context).
+*
+!v2
+!builder/plugin
+v2/**/node_modules
+v2/**/*.env
+builder/plugin/**/evals

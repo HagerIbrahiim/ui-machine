@@ -1,0 +1,14 @@
+{
+  "name": "@uim/build-server",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@uim/adapter-compose": "*",
+    "@uim/core": "*",
+    "tsx": "^4.23.16"
+  }
+}

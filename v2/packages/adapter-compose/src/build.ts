@@ -1,0 +1,285 @@
+/**
+ * The Compose adapter's build side. Runs inside the build box, which holds the project's secrets.
+ * It works on a private copy of the repo, so build outputs (which can hold secrets, e.g. BuildConfig)
+ * never reach the agent box.
+ */
+import { spawn } from 'node:child_process';
+import { existsSync, readdirSync } from 'node:fs';
+import { copyFile, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { basename, join } from 'node:path';
+import {
+  BUILD_OUT_DIR,
+  BUILD_PRIVATE_REPO_DIR,
+  BUILD_SHARED_REPO_DIR,
+  sideBySide,
+  type BuildRunner,
+  type Delta,
+  type RenderOutcome,
+  type StateMeasure,
+} from '@uim/core';
+import {
+  iconSizeDeltas,
+  rawToMeasured,
+  type Expected,
+  type RawDump,
+  type Screen,
+} from './raw-to-measured.ts';
+import { RENDER_DIR, type RenderJob } from './render-files.ts';
+
+export interface ComposeBuildOptions {
+  sharedRepo?: string;
+  privateRepo?: string;
+  outDir?: string;
+  /** Private to the build box: the Gradle log can show secrets, so it never goes to the shared output. */
+  logDir?: string;
+  harnessDir?: string;
+  pluginDir?: string;
+  /** Where JDKs are installed; the newest one draws the screen. */
+  jvmDir?: string;
+  /** Runs a command; replaced in tests. Resolves with the exit code and the combined output. */
+  exec?: (
+    cmd: string,
+    args: string[],
+    opts: { cwd: string; env: NodeJS.ProcessEnv },
+  ) => Promise<{ code: number; output: string }>;
+}
+
+const RENDER_TEST = 'uimachine.render.UiRenderTest';
+
+function defaultExec(cmd: string, args: string[], opts: { cwd: string; env: NodeJS.ProcessEnv }) {
+  return new Promise<{ code: number; output: string }>((resolve, reject) => {
+    const child = spawn(cmd, args, { cwd: opts.cwd, env: opts.env });
+    const chunks: Buffer[] = [];
+    child.stdout.on('data', (c: Buffer) => chunks.push(c));
+    child.stderr.on('data', (c: Buffer) => chunks.push(c));
+    child.on('error', reject);
+    child.on('close', (code) => resolve({ code: code ?? 1, output: Buffer.concat(chunks).toString('utf8') }));
+  });
+}
+
+/** The lines of a Gradle log that say what went wrong. */
+export function gradleErrors(log: string): string {
+  const lines = log.split('\n');
+  const picked = lines
+    .filter((l) => /^e: |error:|FAILED|Caused by|Could not|Received status code/.test(l))
+    .slice(0, 40);
+  const what = lines.findIndex((l) => l.includes('What went wrong'));
+  if (what >= 0) picked.push(...lines.slice(what, what + 8));
+  return picked.join('\n');
+}
+
+/** Picks the unit-test task: testDebugUnitTest, else the first flavoured debug one (e.g. testStgDebugUnitTest). */
+export function pickTestTask(tasksOutput: string): string | null {
+  const tasks = [...tasksOutput.matchAll(/^(test\w*DebugUnitTest)\b/gm)].map((m) => m[1]!);
+  return tasks.includes('testDebugUnitTest') ? 'testDebugUnitTest' : (tasks[0] ?? null);
+}
+
+/** The `java` of the newest JDK in a folder like /usr/lib/jvm (java-21-openjdk-amd64, openjdk-17…). */
+export function newestJava(jvmDir: string): string | null {
+  if (!existsSync(jvmDir)) return null;
+  const versions = readdirSync(jvmDir)
+    .map((name) => ({ name, v: Number(/(?:java-(?:1\.)?|openjdk-)(\d+)/.exec(name)?.[1] ?? 0) }))
+    .filter((x) => x.v > 0 && existsSync(join(jvmDir, x.name, 'bin', 'java')))
+    .sort((a, b) => b.v - a.v);
+  return versions[0] ? join(jvmDir, versions[0].name, 'bin', 'java') : null;
+}
+
+export function composeBuildRunner(o: ComposeBuildOptions = {}): BuildRunner {
+  const shared = o.sharedRepo ?? BUILD_SHARED_REPO_DIR;
+  const repo = o.privateRepo ?? BUILD_PRIVATE_REPO_DIR;
+  const out = o.outDir ?? BUILD_OUT_DIR;
+  const logDir = o.logDir ?? '/build';
+  const harness = o.harnessDir ?? process.env.HARNESS_DIR ?? '/opt/uim/harness';
+  const plugin = o.pluginDir ?? process.env.DESIGN_TWIN_DIR ?? '/opt/uim/design-twin';
+  const exec = o.exec ?? defaultExec;
+  // Robolectric needs a recent JDK to draw recent Android versions (SDK 36 needs Java 21).
+  const renderJava = process.env.RENDER_JAVA ?? newestJava(o.jvmDir ?? '/usr/lib/jvm') ?? '';
+  let testTask: string | null = null;
+
+  const env = (extra: Record<string, string> = {}): NodeJS.ProcessEnv => ({ ...process.env, ...extra });
+
+  async function sync(): Promise<void> {
+    await mkdir(repo, { recursive: true });
+    const r = await exec(
+      'rsync',
+      [
+        '-a',
+        '--delete',
+        '--exclude',
+        'build/',
+        '--exclude',
+        '.gradle/',
+        '--exclude',
+        '/local.properties',
+        '--exclude',
+        '/design/verify/',
+        `${shared}/`,
+        `${repo}/`,
+      ],
+      { cwd: '/', env: env() },
+    );
+    if (r.code !== 0) throw new Error(`could not copy the repo: ${r.output.slice(0, 500)}`);
+    // Only the SDK path. Secrets reach Gradle as environment variables, never as a file.
+    await writeFile(
+      join(repo, 'local.properties'),
+      `sdk.dir=${process.env.ANDROID_HOME ?? '/opt/android-sdk'}\n`,
+    );
+  }
+
+  async function job(): Promise<RenderJob> {
+    return JSON.parse(await readFile(join(repo, RENDER_DIR, 'job.json'), 'utf8')) as RenderJob;
+  }
+
+  async function gradle(
+    j: RenderJob,
+  ): Promise<{ ok: true } | { ok: false; kind: 'build-failed' | 'draw-failed'; log: string }> {
+    if (!testTask) testTask = j.testTask;
+    if (!testTask) {
+      const t = await exec('bash', ['gradlew', '-q', `:${j.module}:tasks`, '--all', '--console=plain'], {
+        cwd: repo,
+        env: env(),
+      });
+      testTask = pickTestTask(t.output);
+      if (!testTask)
+        return {
+          ok: false,
+          kind: 'build-failed',
+          log: `no debug unit-test task in :${j.module}\n${gradleErrors(t.output)}`,
+        };
+    }
+    const rawDir = join(out, 'raw');
+    await rm(rawDir, { recursive: true, force: true });
+    const r = await exec(
+      'bash',
+      [
+        'gradlew',
+        '-I',
+        join(harness, 'ui.init.gradle'),
+        `:${j.module}:${testTask}`,
+        '--tests',
+        RENDER_TEST,
+        '--rerun',
+        '--max-workers=2',
+        '--console=plain',
+      ],
+      {
+        cwd: repo,
+        env: env({
+          UI_MODULE: j.module,
+          RENDER_OUT: rawDir,
+          HARNESS_DIR: harness,
+          RENDER_LOCALE: j.locale ?? '',
+          RENDER_JAVA: renderJava,
+        }),
+      },
+    );
+    await mkdir(logDir, { recursive: true });
+    await writeFile(join(logDir, 'gradle.log'), r.output);
+    const drawn = j.states.every((s) => existsSync(join(rawDir, `${s.key}.raw.json`)));
+    if (r.code === 0 && drawn) return { ok: true };
+    const xml = join(
+      repo,
+      ...j.module.split(':'),
+      'build',
+      'test-results',
+      testTask,
+      `TEST-${RENDER_TEST}.xml`,
+    );
+    if (existsSync(xml)) {
+      const text = await readFile(xml, 'utf8');
+      const failure = /<failure[\s\S]{0,3000}/.exec(text)?.[0];
+      if (failure)
+        return {
+          ok: false,
+          kind: 'draw-failed',
+          log: `The project builds, but the screen could not be drawn.\n${failure}`,
+        };
+    }
+    return { ok: false, kind: 'build-failed', log: gradleErrors(r.output) || r.output.slice(-3000) };
+  }
+
+  async function verifyScreen(args: string[]): Promise<{ code: number; output: string }> {
+    return exec(
+      'bun',
+      ['--no-install', '--no-env-file', join(plugin, 'scripts', 'verify-screen.js'), ...args],
+      { cwd: repo, env: env() },
+    );
+  }
+
+  async function measureState(s: RenderJob['states'][number]): Promise<StateMeasure> {
+    const base = basename(s.screenFile, '.json');
+    const expectedFile = join(repo, 'design', 'verify', `${base}.expected.json`);
+    const expect = await verifyScreen(['--expect', s.screenFile]);
+    if (expect.code !== 0 || !existsSync(expectedFile))
+      throw new CompareError(`expectation for ${s.state}: ${expect.output.slice(0, 1500)}`);
+    const expectedBytes = await readFile(expectedFile);
+    const screen = JSON.parse(await readFile(join(repo, s.screenFile), 'utf8')) as Screen;
+    const raw = JSON.parse(await readFile(join(out, 'raw', `${s.key}.raw.json`), 'utf8')) as RawDump;
+    const measured = rawToMeasured({
+      expected: JSON.parse(expectedBytes.toString('utf8')) as Expected,
+      expectedBytes,
+      screen,
+      raw,
+    });
+    const measuredFile = join(repo, 'design', 'verify', `${base}.measured.json`);
+    await writeFile(measuredFile, JSON.stringify(measured, null, 1));
+    const compare = await verifyScreen(['--compare', expectedFile, measuredFile]);
+    const reportFile = join(repo, 'design', 'verify', `${base}.report.json`);
+    if (!existsSync(reportFile))
+      throw new CompareError(`compare for ${s.state}: ${compare.output.slice(0, 1500)}`);
+    const report = JSON.parse(await readFile(reportFile, 'utf8')) as {
+      verdict: string;
+      headline?: string;
+      deltas?: Delta[];
+    };
+
+    const dir = join(out, s.key);
+    await mkdir(dir, { recursive: true });
+    await copyFile(join(out, 'raw', `${s.key}.render.png`), join(dir, 'app.png'));
+    await copyFile(reportFile, join(dir, 'report.json'));
+    await copyFile(expectedFile, join(out, 'verify', `${base}.expected.json`));
+    const reference = s.referencePng ? join(repo, s.referencePng) : null;
+    await sideBySide(
+      reference && existsSync(reference) ? reference : null,
+      join(dir, 'app.png'),
+      join(dir, 'side-by-side.png'),
+    );
+
+    const icons = iconSizeDeltas(screen, raw);
+    const deltas = [...(report.deltas ?? []), ...icons];
+    const pass = report.verdict === 'pass' && !icons.some((d) => d.severity === 'high');
+    return {
+      state: s.state,
+      nodeId: s.nodeId,
+      verdict: pass ? 'pass' : 'fail',
+      headline: report.headline ?? `${deltas.length} differences`,
+      deltas,
+      renderPng: `${s.key}/app.png`,
+      sideBySidePng: `${s.key}/side-by-side.png`,
+    };
+  }
+
+  async function render(): Promise<RenderOutcome> {
+    await sync();
+    const j = await job();
+    await mkdir(join(out, 'verify'), { recursive: true });
+    const g = await gradle(j);
+    if (!g.ok) return g;
+    try {
+      const states: StateMeasure[] = [];
+      for (const s of j.states) states.push(await measureState(s));
+      return { ok: true, states, log: `measured ${states.length} state(s)` };
+    } catch (e) {
+      if (e instanceof CompareError) return { ok: false, kind: 'compare-failed', log: e.message };
+      throw e;
+    }
+  }
+
+  return {
+    // The whole path (build, draw placeholders, measure) must work before Claude starts.
+    firstBuild: render,
+    render,
+  };
+}
+
+class CompareError extends Error {}

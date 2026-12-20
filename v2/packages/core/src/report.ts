@@ -1,0 +1,73 @@
+import type { StateMeasure } from './types.ts';
+
+export interface ReportInput {
+  screenName: string;
+  figmaUrl: string;
+  result: string;
+  states: StateMeasure[];
+  /** Turns a picture path (relative to the job's output folder) into a link for the PR. */
+  pictureUrl: (path: string) => string;
+  claudeMessage: string;
+  minutes: number;
+  costUsd: number | null;
+}
+
+function overall(states: StateMeasure[]): string {
+  if (states.length === 0) return 'not measured';
+  const passed = states.filter((s) => s.verdict === 'pass').length;
+  return `${passed} of ${states.length} states match Figma`;
+}
+
+/** The pull request description: pictures and the script's own measurements, not Claude's word. */
+export function pullRequestBody(r: ReportInput): string {
+  const lines: string[] = [
+    `**Result:** ${r.result} (${overall(r.states)})`,
+    '',
+    `- Figma: ${r.figmaUrl}`,
+    `- Time: ${r.minutes} minutes${r.costUsd !== null ? ` · Claude usage: about $${r.costUsd.toFixed(2)} at API prices (an estimate; a subscription is not charged this)` : ''}`,
+    '',
+  ];
+  for (const s of r.states) {
+    lines.push(`## State: ${s.state} ${s.verdict === 'pass' ? '✅' : '⚠️'}`, '', s.headline, '');
+    if (s.sideBySidePng) lines.push(`![${s.state}: Figma and app](${r.pictureUrl(s.sideBySidePng)})`, '');
+    const shown = s.deltas.filter((d) => d.severity !== 'low');
+    if (shown.length > 0) {
+      lines.push(
+        '<details><summary>Differences measured by the script</summary>',
+        '',
+        '| | Layer | Field | Figma | App |',
+        '|---|---|---|---|---|',
+      );
+      for (const d of shown) {
+        lines.push(
+          `| ${d.severity} | ${d.name ?? d.nodeId} | ${d.field} | ${cell(d.expected)} | ${cell(d.actual)} |`,
+        );
+      }
+      lines.push('', '</details>', '');
+    }
+  }
+  if (r.claudeMessage.trim()) lines.push('## Notes from Claude', '', r.claudeMessage.trim(), '');
+  lines.push('---', '_Built by UI Machine._');
+  return lines.join('\n');
+}
+
+function cell(v: unknown): string {
+  return JSON.stringify(v ?? null).replace(/\|/g, '\\|');
+}
+
+/** One line per state, for Claude and for logs. */
+export function renderSummary(states: StateMeasure[], outDir: string): string {
+  return states
+    .map((s) => {
+      const head = `STATE ${s.state}: ${s.verdict.toUpperCase()} - ${s.headline}`;
+      const pic = s.sideBySidePng ? `\n  picture: ${outDir}/${s.sideBySidePng}` : '';
+      const deltas = s.deltas
+        .map(
+          (d) =>
+            `\n  - [${d.severity}] ${d.nodeId} "${d.name ?? ''}" ${d.field}: figma ${JSON.stringify(d.expected)} | app ${JSON.stringify(d.actual)}`,
+        )
+        .join('');
+      return head + pic + deltas;
+    })
+    .join('\n');
+}

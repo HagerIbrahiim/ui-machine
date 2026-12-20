@@ -1,0 +1,303 @@
+import { createHash } from 'node:crypto';
+
+/**
+ * Turns the harness dump (<key>.raw.json) into Design Twin's measured.json, the format every adapter
+ * returns. A value the harness cannot read stays null with a reason. It is never guessed.
+ * Port of the POC's raw_to_measured.py, without its Mobil Care node ids.
+ */
+
+interface RawNode {
+  nodeId: string;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  bgSample?: string;
+  text?: string;
+  textStyle?: {
+    fontSize: number;
+    lineHeight: number | null;
+    fontWeight: number;
+    letterSpacing: number;
+    color: string | null;
+  };
+  textBox?: { x: number; w: number };
+}
+
+export interface RawDump {
+  frame: { w: number; h: number };
+  density: number;
+  layoutDirection?: string;
+  locale?: string;
+  nodes: RawNode[];
+}
+
+interface ExpectedNode {
+  nodeId: string;
+  type?: string;
+  backgroundColor?: unknown;
+  fills?: unknown;
+  background?: unknown;
+}
+
+export interface Expected {
+  nodes: ExpectedNode[];
+  instances?: Array<{ nodeId: string; setName?: string; name?: string }>;
+}
+
+interface ScreenNode {
+  id: string;
+  name?: string;
+  hidden?: boolean;
+  absolute?: boolean;
+  asset?: unknown;
+  box?: { w: number; h: number };
+  layout?: { display?: string };
+  children?: ScreenNode[];
+}
+
+export interface Screen {
+  nodes: ScreenNode[];
+}
+
+/** Layers drawn by the phone (status bar, home indicator), not by the app. */
+const PHONE_CHROME = /status ?bar|home indicator/i;
+
+const r2 = (v: number) => Math.round(v * 100) / 100;
+
+function hexRgb(h: string): [number, number, number] {
+  const s = h.replace('#', '').slice(-6);
+  return [parseInt(s.slice(0, 2), 16), parseInt(s.slice(2, 4), 16), parseInt(s.slice(4, 6), 16)];
+}
+
+function rgb(h: string): string {
+  const [r, g, b] = hexRgb(h);
+  return `rgb(${r},${g},${b})`;
+}
+
+/** ARGB "#aarrggbb" from the harness → rgb(); Figma "#rrggbbaa" for expected colours. */
+function argbToRgb(h: string): string {
+  const s = h.replace('#', '');
+  return rgb(s.length === 8 ? s.slice(2) : s);
+}
+
+export function rawToMeasured(opts: {
+  expected: Expected;
+  expectedBytes: Buffer;
+  screen: Screen;
+  raw: RawDump;
+  now?: Date;
+}): Record<string, unknown> {
+  const { expected, screen, raw } = opts;
+  const byTag = new Map(raw.nodes.map((n) => [n.nodeId, n]));
+  const chrome = new Set<string>();
+  const parents = new Map<string, string[]>();
+  const flexKids = new Map<string, string[]>();
+
+  const scan = (n: ScreenNode, inChrome: boolean, up: string[]) => {
+    parents.set(n.id, up);
+    const isChrome = inChrome || PHONE_CHROME.test(n.name ?? '');
+    if (isChrome) chrome.add(n.id);
+    const kids = n.children ?? [];
+    if (n.layout?.display === 'flex' && kids.length > 1) {
+      flexKids.set(
+        n.id,
+        kids.filter((k) => !k.hidden && !k.absolute).map((k) => k.id),
+      );
+    }
+    for (const k of kids) scan(k, isChrome, [...up, n.id]);
+  };
+  for (const n of screen.nodes) scan(n, false, []);
+
+  /** The colour on screen. A see-through fill mixes with what is behind it: if the mix fits the design's
+   * colour + alpha, report that colour; otherwise report what is on screen. */
+  const background = (e: ExpectedNode, rn: RawNode): string => {
+    const want = e.backgroundColor;
+    if (typeof want === 'string' && /^#[0-9a-f]{8}$/i.test(want) && want.slice(-2).toLowerCase() !== 'ff') {
+      const a = parseInt(want.slice(-2), 16) / 255;
+      const behindId = [...(parents.get(e.nodeId) ?? [])].reverse().find((p) => byTag.get(p)?.bgSample);
+      const behind = hexRgb(behindId ? byTag.get(behindId)!.bgSample! : '#ffffff');
+      const front = hexRgb(want.slice(0, 7));
+      const got = hexRgb(rn.bgSample!);
+      const mix = front.map((f, i) => f * a + behind[i]! * (1 - a));
+      if (Math.max(...mix.map((m, i) => Math.abs(m - got[i]!))) <= 2) {
+        return `rgba(${front[0]},${front[1]},${front[2]},${a.toFixed(3)})`;
+      }
+    }
+    return rgb(rn.bgSample!);
+  };
+
+  const nodes: Array<{
+    nodeId: string;
+    matchedBy: string;
+    styles: Record<string, unknown>;
+    unmeasured: Record<string, string>;
+  }> = [];
+  const notMeasured: Array<{ nodeId: string; why: string }> = [];
+
+  for (const e of expected.nodes) {
+    const rn = byTag.get(e.nodeId);
+    if (!rn) {
+      notMeasured.push({
+        nodeId: e.nodeId,
+        why: chrome.has(e.nodeId)
+          ? 'drawn by the phone, not by the app'
+          : 'untagged: no element carries a tag for this layer',
+      });
+      continue;
+    }
+    const s: Record<string, unknown> = Object.fromEntries(
+      [
+        'fontFamily',
+        'fontSize',
+        'fontWeight',
+        'lineHeight',
+        'letterSpacing',
+        'color',
+        'backgroundColor',
+        'fill',
+        'borderColor',
+        'borderWidth',
+        'borderRadius',
+        'gap',
+        'width',
+        'height',
+        'x',
+        'y',
+        'opacity',
+        'borderWidths',
+        'padding',
+        'gapVisual',
+        'text',
+        'tag',
+        'textBox',
+        'display',
+        'assetIdentity',
+      ].map((k) => [k, null]),
+    );
+    const u: Record<string, string> = {
+      fontFamily: 'raw dump has no font family',
+      fill: 'icon paint not in the raw dump',
+      borderColor: 'raw dump has no stroke colour',
+      borderWidth: 'raw dump has no stroke width',
+      borderRadius: 'raw dump has no corner radius',
+      gap: 'raw dump has no gap (see gapVisual where derived)',
+      opacity: 'raw dump cannot read layer opacity',
+      borderWidths: 'raw dump has no stroke sides',
+      padding: 'raw dump has no padding; child-vs-parent insets ambiguous',
+      tag: 'not applicable on Compose',
+      display: 'not applicable on Compose',
+      assetIdentity: 'not in the raw dump',
+    };
+    Object.assign(s, { width: r2(rn.width), height: r2(rn.height), x: r2(rn.x), y: r2(rn.y) });
+    if (e.type !== 'TEXT' && rn.bgSample && ('backgroundColor' in e || 'fills' in e || 'background' in e)) {
+      s.backgroundColor = background(e, rn);
+    }
+    const ts = rn.textStyle;
+    if (ts) {
+      Object.assign(s, {
+        fontSize: ts.fontSize,
+        fontWeight: ts.fontWeight,
+        lineHeight: ts.lineHeight,
+        letterSpacing: ts.letterSpacing,
+        color: ts.color ? argbToRgb(ts.color) : null,
+        text: rn.text ?? null,
+      });
+      if (rn.textBox) s.textBox = { x: r2(rn.textBox.x), w: r2(rn.textBox.w) };
+    } else {
+      for (const k of ['fontSize', 'fontWeight', 'lineHeight', 'letterSpacing', 'color'])
+        u[k] = 'not a text node';
+      u.text = 'node has no text';
+      u.textBox = 'not a text node';
+    }
+    u.gapVisual ??= 'not derived (fewer than two laid-out children or ambiguous)';
+    nodes.push({
+      nodeId: e.nodeId,
+      matchedBy: 'tag',
+      styles: s,
+      unmeasured: Object.fromEntries(Object.entries(u).filter(([k]) => s[k] === null)),
+    });
+  }
+
+  // The visible gap between laid-out children, along the direction they are stacked.
+  for (const n of nodes) {
+    const kids = (flexKids.get(n.nodeId) ?? []).map((k) => byTag.get(k)).filter((k): k is RawNode => !!k);
+    if (kids.length < 2) continue;
+    const spanY = Math.max(...kids.map((k) => k.y)) - Math.min(...kids.map((k) => k.y));
+    const spanX = Math.max(...kids.map((k) => k.x)) - Math.min(...kids.map((k) => k.x));
+    const vertical = spanY > spanX;
+    const sorted = [...kids].sort((a, b) => (vertical ? a.y - b.y : a.x - b.x));
+    const gaps = sorted.slice(1).map((b, i) => {
+      const a = sorted[i]!;
+      return vertical ? b.y - (a.y + a.height) : b.x - (a.x + a.width);
+    });
+    n.styles.gapVisual = r2(Math.min(...gaps));
+    delete n.unmeasured.gapVisual;
+  }
+
+  const components = (expected.instances ?? []).map((i) => ({
+    nodeId: i.nodeId,
+    setName: i.setName ?? i.name,
+    present: byTag.has(i.nodeId) || raw.nodes.some((t) => t.nodeId.startsWith(`I${i.nodeId}`)),
+  }));
+
+  return {
+    measuredAt: (opts.now ?? new Date()).toISOString().replace(/\.\d+Z$/, 'Z'),
+    mode: 'rendered',
+    renderer: 'robolectric-native-graphics',
+    viewport:
+      `${raw.frame.w}x${raw.frame.h}dp @${raw.density} ${(raw.layoutDirection ?? 'ltr').toUpperCase()} ${raw.locale ?? ''}`.trim(),
+    expectationSha256: createHash('sha256').update(opts.expectedBytes).digest('hex'),
+    artifacts: [],
+    nodes,
+    notMeasured,
+    components,
+    interactions: [],
+    notes: ['measured by UI Machine from its own render'],
+  };
+}
+
+/** The comparison tool does not compare icon sizes, so the adapter does. */
+export function iconSizeDeltas(
+  screen: Screen,
+  raw: RawDump,
+): Array<{
+  severity: 'high' | 'medium';
+  nodeId: string;
+  name?: string;
+  field: string;
+  expected: unknown;
+  actual: unknown;
+}> {
+  const byTag = new Map(raw.nodes.map((n) => [n.nodeId, n]));
+  const out: ReturnType<typeof iconSizeDeltas> = [];
+  const walk = (n: ScreenNode) => {
+    if (n.hidden) return;
+    if (n.asset && n.box) {
+      const got = byTag.get(n.id);
+      const want = `${n.box.w} x ${n.box.h}`;
+      if (!got) {
+        out.push({
+          severity: 'medium',
+          nodeId: n.id,
+          name: n.name,
+          field: 'iconSize',
+          expected: want,
+          actual: 'not measured (no testTag)',
+        });
+      } else if (Math.abs(got.width - n.box.w) > 1 || Math.abs(got.height - n.box.h) > 1) {
+        out.push({
+          severity: 'high',
+          nodeId: n.id,
+          name: n.name,
+          field: 'iconSize',
+          expected: want,
+          actual: `${r2(got.width)} x ${r2(got.height)}`,
+        });
+      }
+    }
+    n.children?.forEach(walk);
+  };
+  screen.nodes.forEach(walk);
+  return out;
+}

@@ -1,0 +1,37 @@
+import { readFile } from 'node:fs/promises';
+import type { ClaudeAuth, SecretsBox } from '@uim/core';
+
+/** `NAME=value` lines; `#` comments and blank lines ignored. */
+export function parseEnvFile(text: string): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const raw of text.split(/\r?\n/)) {
+    const line = raw.trim();
+    if (!line || line.startsWith('#')) continue;
+    const eq = line.indexOf('=');
+    if (eq <= 0) throw new Error('every line of the secrets file must be NAME=value');
+    const name = line.slice(0, eq).trim();
+    if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(name)) throw new Error(`"${name}" is not a valid variable name`);
+    out[name] = line.slice(eq + 1).trim();
+  }
+  return out;
+}
+
+/** Phase 1 only: project secrets from a file on disk. Phase 2 replaces it with the encrypted secrets box. */
+export class FileSecretsBox implements SecretsBox {
+  constructor(private readonly file: string | null) {}
+
+  async forProject(): Promise<Record<string, string>> {
+    return this.file ? parseEnvFile(await readFile(this.file, 'utf8')) : {};
+  }
+}
+
+/** One Claude subscription for the machine (decided 2026-12-20). An API key later is a setting. */
+export class FileClaudeAuth implements ClaudeAuth {
+  constructor(private readonly tokenFile: string) {}
+
+  async env(): Promise<Record<string, string>> {
+    const token = (await readFile(this.tokenFile, 'utf8')).trim();
+    if (process.env.CLAUDE_AUTH === 'api-key') return { ANTHROPIC_API_KEY: token };
+    return { CLAUDE_CODE_OAUTH_TOKEN: token };
+  }
+}

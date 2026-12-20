@@ -1,0 +1,16 @@
+{
+  "name": "@uim/adapter-compose",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./build": "./src/build.ts"
+  },
+  "dependencies": {
+    "@uim/core": "*"
+  },
+  "devDependencies": {
+    "sharp": "^0.35.6"
+  }
+}

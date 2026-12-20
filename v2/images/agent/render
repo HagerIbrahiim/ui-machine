@@ -1,0 +1,3 @@
+#!/bin/sh
+# Asks the build box to build, draw every state, measure it and compare it with Figma.
+exec curl -sS --max-time 3600 -X POST -H "Authorization: Bearer ${BUILD_TOKEN}" "${BUILD_URL}/render?format=text"
