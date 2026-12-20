@@ -3,7 +3,8 @@
 Figma frames in, verified UI code out, as a pull request. Spec: [`../docs/spec.md`](../docs/spec.md).
 The POC in the folders above is kept as reference and is not used by v2.
 
-**Phase 1 (this folder today):** the core engine, run from a command line. No website, queue or database yet.
+**Phase 2 (this folder today):** a database, a queue, a worker that runs several jobs at once, encrypted
+project values, and stored logs. Still used from a command line; the website is phase 3.
 
 ## Layout
 
@@ -15,8 +16,10 @@ The POC in the folders above is kept as reference and is not used by v2.
 | `packages/build-server` | The build box's only door: build, draw, measure. Masks every answer |
 | `packages/docker-boxes` | Starts the two containers of a job (build box, agent box) on a private network |
 | `packages/design-twin` | Gets frames from the Figma box |
-| `packages/git-local` | Phase 1 only: a bare repo on disk; PRs are written as Markdown files |
-| `apps/cli` | `ui-machine run ...` |
+| `packages/git-local` | Until phase 3: a bare repo on disk; PRs are written as Markdown files |
+| `packages/store` | PostgreSQL: projects, encrypted values (AES-256-GCM, write-only), jobs = the queue, logs |
+| `apps/worker` | Takes jobs from the queue, N at a time: heartbeats, cancel, time limit, usage-limit pause, restart |
+| `apps/cli` | `ui-machine enqueue / status / logs / cancel / secrets ...` (and phase 1's direct `run`) |
 | `images/` | Dockerfiles: figma, egress (allow-list proxy), agent, build-compose, worker |
 
 ## One job
@@ -36,19 +39,34 @@ worker ◄─ final check without Claude ─────────────
 
 ## Run it on this PC
 
-1. Start Docker Desktop. Copy `.env.example` to `.env` and fill it in (paths only, never values).
-2. Build the images: `docker compose --profile images --profile cli build`
-3. Start the Figma box and the proxy: `docker compose up -d figma egress`
-4. Run a job:
+1. Start Docker Desktop. Copy `.env.example` to `.env` and fill it in (paths and settings only, never values).
+2. Make the two private files once, in the `UIM_HOME` folder, readable only by you (PowerShell):
+
+```powershell
+$d = "$env:USERPROFILE\.uim"; $r = [Security.Cryptography.RandomNumberGenerator]::Create()
+foreach ($n in 'db-password','secrets-key') { $b = New-Object byte[] 32; $r.GetBytes($b); $v = [Convert]::ToBase64String($b)
+  if ($n -eq 'secrets-key') { $v = "k1:$v" } else { $v = $v -replace '[+/=]','x' }
+  [IO.File]::WriteAllText("$d\$n", $v); icacls "$d\$n" /inheritance:r /grant:r "${env:USERNAME}:F" | Out-Null }
+```
+
+   Keep `secrets-key` safe: without it the stored project values cannot be read.
+3. Build the images: `docker compose --profile images build`, then start everything: `docker compose up -d`
+4. Give the project its build values (typed, never shown) and queue a job:
 
 ```
-docker compose run --rm worker run --repo /repos/repo.git --base release-18 --module common \
-  --figma "https://www.figma.com/design/<key>/<name>?node-id=1-2" \
-  --frame 1:2=Won* --frame 1:3=Lost --name "Challenge Card"
+docker compose run --rm -it cli secrets set /repos/repo.git AUTH_TOKEN
+docker compose run --rm -it cli secrets set /repos/repo.git LIBS_USER --not-secret
+docker compose run --rm cli enqueue --repo /repos/repo.git --base release-18 --module common \
+  --figma "https://www.figma.com/design/<key>/<name>" --frame 1:2=Won* --frame 1:3=Lost --name "Challenge Card"
+docker compose run --rm cli logs <job id> --follow
 ```
 
-`*` marks the default state. The result is a branch `ui-machine/<screen>-<id>` in the repo, pictures on the
-branch `ui-machine/reports`, and the PR text in the job folder (volume `uim-jobs`).
+`*` marks the default state. A value marked `--not-secret` (a username) is used but not hidden in logs, so
+common words in the code stay readable. The result is a branch `ui-machine/<screen>-<id>` in the repo,
+pictures on the branch `ui-machine/reports`, and the PR text in the job folder (volume `uim-jobs`).
+
+Settings in `.env`: `UIM_SLOTS` (jobs at once, 2), `UIM_MIN_FREE_GB` (no new job under this, 20),
+`UIM_JOB_MINUTES` (time limit, 90). Stopping the worker puts running jobs back in the queue.
 
 ## Develop
 

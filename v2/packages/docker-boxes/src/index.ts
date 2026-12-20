@@ -61,6 +61,9 @@ export class DockerSandbox implements Sandbox {
     const { jobId, adapter, secrets, claudeEnv } = opts;
     const o = this.o;
     const name = `uim-${jobId}`.toLowerCase().replace(/[^a-z0-9_.-]/g, '-');
+    // The worker joins every running job's network, where each build box is called `build`. So the worker
+    // must use the box's unique container name; only the agent (on one network) uses the short alias.
+    const buildHost = `${name}-build`;
     const token = randomBytes(32).toString('hex');
     const jobDir = join(o.jobsRoot, jobId);
     await mkdir(join(jobDir, 'out'), { recursive: true, mode: 0o777 });
@@ -82,11 +85,15 @@ export class DockerSandbox implements Sandbox {
     const created: Docker.Container[] = [];
     const joined: string[] = [];
 
-    const dispose = async () => {
-      for (const c of created) await c.remove({ force: true }).catch(() => undefined);
-      for (const c of joined) await network.disconnect({ Container: c, Force: true }).catch(() => undefined);
-      await network.remove().catch(() => undefined);
-    };
+    // Safe to call twice (a cancel and the job's own end can both call it).
+    let disposing: Promise<void> | null = null;
+    const dispose = () =>
+      (disposing ??= (async () => {
+        for (const c of created) await c.remove({ force: true }).catch(() => undefined);
+        for (const c of joined)
+          await network.disconnect({ Container: c, Force: true }).catch(() => undefined);
+        await network.remove().catch(() => undefined);
+      })());
 
     try {
       const buildMounts: Docker.MountSettings[] = [
@@ -109,8 +116,9 @@ export class DockerSandbox implements Sandbox {
         User: 'root',
         Labels: { 'uim.job': jobId, 'uim.role': 'build' },
         Env: [
-          ...Object.entries(secrets).map(([k, v]) => `${k}=${v}`),
-          `SECRET_NAMES=${Object.keys(secrets).join(',')}`,
+          ...Object.entries(secrets.env).map(([k, v]) => `${k}=${v}`),
+          // Only real secrets are masked by the build box; plain values (usernames) are not.
+          `SECRET_NAMES=${secrets.masked.join(',')}`,
           `BUILD_TOKEN=${token}`,
           `ADAPTER=${adapter.id}`,
           'GRADLE_USER_HOME=/gradle',
@@ -179,7 +187,7 @@ export class DockerSandbox implements Sandbox {
       return new Promise((resolve, reject) => {
         const req = request(
           {
-            host: BUILD_ALIAS,
+            host: buildHost,
             port: BUILD_SERVER_PORT,
             path,
             method: 'POST',
@@ -204,7 +212,7 @@ export class DockerSandbox implements Sandbox {
     async function waitForBuildBox(): Promise<void> {
       for (let i = 0; i < 60; i++) {
         const ok = await new Promise<boolean>((resolve) => {
-          const req = request({ host: BUILD_ALIAS, port: BUILD_SERVER_PORT, path: '/health' }, (res) => {
+          const req = request({ host: buildHost, port: BUILD_SERVER_PORT, path: '/health' }, (res) => {
             res.resume();
             resolve(res.statusCode === 200);
           });

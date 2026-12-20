@@ -9,7 +9,7 @@ export interface Logger {
 /** Every line goes through the masker before it leaves this object. */
 export class MaskedLogger implements Logger {
   constructor(
-    private readonly masker: Masker,
+    private readonly masker: Pick<Masker, 'mask'>,
     private readonly sink: (kind: 'step' | 'info', line: string) => void,
   ) {}
 

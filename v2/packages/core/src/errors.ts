@@ -13,3 +13,11 @@ export class UsageLimitError extends Error {
     this.name = 'UsageLimitError';
   }
 }
+
+/** The job was cancelled (by a user, or by the time limit). Nothing was pushed. */
+export class CancelledError extends Error {
+  constructor(readonly reason: string) {
+    super(reason);
+    this.name = 'CancelledError';
+  }
+}

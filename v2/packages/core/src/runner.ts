@@ -1,6 +1,6 @@
 import { join } from 'node:path';
 import { loadProjectSettings, type ProjectSettings } from './config.ts';
-import { StopError, UsageLimitError } from './errors.ts';
+import { CancelledError, StopError, UsageLimitError } from './errors.ts';
 import { forbiddenChanges } from './forbidden.ts';
 import { figmaFileKey, guessLocale, slug, validateFrames } from './frames.ts';
 import { changedPaths, cloneBranch, excludeLocally, git, pushFilesToBranch } from './git.ts';
@@ -38,6 +38,8 @@ export interface RunnerDeps {
   jobsRoot: string;
   /** The Figma file the design source has open (shared machine account). */
   openFigmaFileKey?: () => Promise<string | null>;
+  /** Aborted to cancel the job (a user, or the time limit). Its reason is the message shown. */
+  signal?: AbortSignal;
 }
 
 const MAX_TRIES_NOTE = 'up to 8 tries';
@@ -54,9 +56,19 @@ export async function runJob(req: JobRequest, deps: RunnerDeps): Promise<JobResu
   let states: StateMeasure[] = [];
   let decisions = '';
   let costUsd: number | null = null;
+  const { signal } = deps;
+  const cancelled = () => new CancelledError(String(signal?.reason ?? 'cancelled'));
+  /** A new step starts only if the job was not cancelled. */
+  const step = (name: string) => {
+    if (signal?.aborted) throw cancelled();
+    log.step(name);
+  };
+  // Cancelling stops the job's containers at once, whatever step is running.
+  const onAbort = () => void boxes?.dispose();
+  signal?.addEventListener('abort', onAbort, { once: true });
 
   try {
-    log.step('started');
+    step('started');
     const frames = validateFrames(req.frames);
     const wanted = figmaFileKey(req.figmaUrl);
     if (!wanted) throw new StopError('the Figma link is not a Figma design link.');
@@ -75,7 +87,7 @@ export async function runJob(req: JobRequest, deps: RunnerDeps): Promise<JobResu
     const repoDir = join(deps.jobsRoot, req.id, 'repo');
     const remote = await deps.git.remoteUrl(req.repo);
     const startBranch = req.target.kind === 'new-branch' ? req.target.base : req.target.branch;
-    log.step(`cloning ${req.repo} (${startBranch})`);
+    step(`cloning ${req.repo} (${startBranch})`);
     await cloneBranch(remote, startBranch, repoDir);
     const baseSha = await git(repoDir, ['rev-parse', 'HEAD']);
 
@@ -93,7 +105,7 @@ export async function runJob(req: JobRequest, deps: RunnerDeps): Promise<JobResu
     await excludeLocally(repoDir, adapter.scratchPaths);
 
     // 3. Design.
-    log.step('getting the design from Figma');
+    step('getting the design from Figma');
     const exported = await deps.design.exportFrames({
       figmaUrl: req.figmaUrl,
       nodeIds: frames.map((f) => f.nodeId),
@@ -126,7 +138,7 @@ export async function runJob(req: JobRequest, deps: RunnerDeps): Promise<JobResu
       secrets: await deps.secrets.forProject(req.repo),
       claudeEnv: await deps.claude.env(),
     });
-    log.step('first build (the project must build before any change)');
+    step('first build (the project must build before any change)');
     const first = await boxes.firstBuild();
     if (!first.ok) {
       log.info(first.log);
@@ -148,7 +160,7 @@ export async function runJob(req: JobRequest, deps: RunnerDeps): Promise<JobResu
       ...adapter.forbiddenDefaults,
       ...(settings.config.forbidden ?? []),
     ];
-    log.step(`Claude is writing the UI (${MAX_TRIES_NOTE})`);
+    step(`Claude is writing the UI (${MAX_TRIES_NOTE})`);
     const agent = await boxes.runAgent(
       buildPrompt({
         screenName: req.screenName,
@@ -171,7 +183,7 @@ export async function runJob(req: JobRequest, deps: RunnerDeps): Promise<JobResu
     if (changed.length === 0) throw new StopError(`Claude changed nothing (exit code ${agent.exitCode}).`);
 
     // 6. Measured again, without Claude.
-    log.step('checking the result again without Claude');
+    step('checking the result again without Claude');
     const final = await boxes.render();
     if (!final.ok) {
       log.info(final.log);
@@ -187,7 +199,7 @@ export async function runJob(req: JobRequest, deps: RunnerDeps): Promise<JobResu
 
     const branch = `ui-machine/${slug(req.screenName)}-${req.id.slice(-6)}`;
     const into = startBranch;
-    log.step(`pushing branch ${branch}`);
+    step(`pushing branch ${branch}`);
     await git(repoDir, ['checkout', '--quiet', '-b', branch]);
     await git(repoDir, ['add', '--all']);
     await git(repoDir, [
@@ -233,12 +245,15 @@ export async function runJob(req: JobRequest, deps: RunnerDeps): Promise<JobResu
     log.step(`pull request ready: ${pr.url}`);
     return { status: 'done', branch, prUrl: pr.url, states, decisions, costUsd, minutes: minutes() };
   } catch (e) {
+    // Whatever failed while the job was being cancelled failed because of the cancel.
+    if (signal?.aborted && !(e instanceof CancelledError)) throw cancelled();
     if (e instanceof StopError) {
       log.step(`STOPPED: ${e.reason}`);
       return { status: 'stopped', reason: e.reason, states, decisions, costUsd, minutes: minutes() };
     }
     throw e;
   } finally {
+    signal?.removeEventListener('abort', onAbort);
     if (boxes) await boxes.dispose();
   }
 }

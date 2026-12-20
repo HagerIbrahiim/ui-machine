@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { fakeAdapter } from '@uim/adapter-fake';
 import {
+  CancelledError,
   Masker,
   MaskedLogger,
   REPORTS_BRANCH,
@@ -11,6 +12,7 @@ import {
   type AgentResult,
   type JobBoxes,
   type JobRequest,
+  type ProjectSecrets,
   type PullRequestInput,
   type RenderOutcome,
   type RunnerDeps,
@@ -24,7 +26,7 @@ interface Harness {
   remote: string;
   prs: PullRequestInput[];
   logs: string[];
-  sandboxCalls: Array<{ secrets: Record<string, string>; claudeEnv: Record<string, string> }>;
+  sandboxCalls: Array<{ secrets: ProjectSecrets; claudeEnv: Record<string, string> }>;
   prompts: string[];
 }
 
@@ -47,7 +49,12 @@ function setup(
     jobsRoot,
     adapters: [fakeAdapter()],
     log: new MaskedLogger(masker, (kind, line) => logs.push(`${kind}: ${line}`)),
-    secrets: { forProject: async () => ({ PRIVATE_LIBS_TOKEN: SECRET }) },
+    secrets: {
+      forProject: async () => ({
+        env: { PRIVATE_LIBS_TOKEN: SECRET, LIBS_USER: 'mobilawy' },
+        masked: ['PRIVATE_LIBS_TOKEN'],
+      }),
+    },
     claude: { env: async () => ({ CLAUDE_CODE_OAUTH_TOKEN: 'claude-token' }) },
     git: {
       id: 'local',
@@ -148,7 +155,7 @@ describe('runJob', () => {
     });
     const result = await runJob(request(), h.deps);
 
-    expect(h.sandboxCalls[0]!.secrets).toEqual({ PRIVATE_LIBS_TOKEN: SECRET });
+    expect(h.sandboxCalls[0]!.secrets.env).toEqual({ PRIVATE_LIBS_TOKEN: SECRET, LIBS_USER: 'mobilawy' });
     expect(JSON.stringify(h.sandboxCalls[0]!.claudeEnv)).not.toContain(SECRET);
     expect(result.reason).toContain('Ask your team lead to add build secrets');
     expect(h.logs.join('\n')).not.toContain(SECRET);
@@ -239,6 +246,36 @@ describe('runJob', () => {
     expect(result.reason).toBe(
       "the Figma box cannot be reached (fetch failed). Ask the machine's admin to check it.",
     );
+  });
+
+  it('stops a cancelled job at once, removes its boxes and pushes nothing', async () => {
+    const controller = new AbortController();
+    let disposed = 0;
+    const h = setup({
+      agent: () => {
+        controller.abort('cancelled by ahmed');
+        return {};
+      },
+    });
+    const start = h.deps.sandbox.start;
+    h.deps.sandbox = {
+      start: async (o) => {
+        const boxes = await start(o);
+        return { ...boxes, dispose: async () => void disposed++ };
+      },
+    };
+    h.deps.signal = controller.signal;
+    await expect(runJob(request(), h.deps)).rejects.toThrow(new CancelledError('cancelled by ahmed'));
+    expect(disposed).toBeGreaterThanOrEqual(1);
+    expect(h.prs).toHaveLength(0);
+    expect(sh(h.remote, 'branch', '--list', 'ui-machine/*')).toBe('');
+  });
+
+  it('does not start a job that was cancelled while queued', async () => {
+    const h = setup();
+    h.deps.signal = AbortSignal.abort('cancelled');
+    await expect(runJob(request(), h.deps)).rejects.toThrow(CancelledError);
+    expect(h.sandboxCalls).toHaveLength(0);
   });
 
   it('keeps the job folder readable after a stop', async () => {

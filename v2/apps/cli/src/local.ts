@@ -1,5 +1,5 @@
 import { readFile } from 'node:fs/promises';
-import type { ClaudeAuth, SecretsBox } from '@uim/core';
+import type { ClaudeAuth, ProjectSecrets, SecretsBox } from '@uim/core';
 
 /** `NAME=value` lines; `#` comments and blank lines ignored. */
 export function parseEnvFile(text: string): Record<string, string> {
@@ -20,8 +20,10 @@ export function parseEnvFile(text: string): Record<string, string> {
 export class FileSecretsBox implements SecretsBox {
   constructor(private readonly file: string | null) {}
 
-  async forProject(): Promise<Record<string, string>> {
-    return this.file ? parseEnvFile(await readFile(this.file, 'utf8')) : {};
+  /** Every value from a file counts as a secret: the file has no way to say otherwise. */
+  async forProject(): Promise<ProjectSecrets> {
+    const env = this.file ? parseEnvFile(await readFile(this.file, 'utf8')) : {};
+    return { env, masked: Object.keys(env) };
   }
 }
 

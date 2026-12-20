@@ -23,7 +23,7 @@ export function parseRunArgs(argv: string[], id: string): JobRequest {
       requester: { type: 'string' },
     },
   });
-  if (positionals[0] !== 'run') throw new Error(USAGE);
+  if (positionals[0] !== 'run' && positionals[0] !== 'enqueue') throw new Error(USAGE);
   const need = (v: string | undefined, name: string) => {
     if (!v) throw new Error(`--${name} is required\n\n${USAGE}`);
     return v;

@@ -1,0 +1,22 @@
+{
+  "name": "@uim/worker",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/worker.ts"
+  },
+  "dependencies": {
+    "@uim/adapter-compose": "*",
+    "@uim/core": "*",
+    "@uim/design-twin": "*",
+    "@uim/docker-boxes": "*",
+    "@uim/git-local": "*",
+    "@uim/store": "*",
+    "tsx": "^4.23.16",
+    "@uim/cli": "*"
+  },
+  "bin": {
+    "uim-worker": "./src/main.ts"
+  }
+}

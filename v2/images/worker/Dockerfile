@@ -7,4 +7,4 @@ COPY v2/package.json v2/package-lock.json ./
 COPY v2/packages ./packages
 COPY v2/apps ./apps
 RUN npm ci --omit=dev --no-audit --no-fund
-ENTRYPOINT ["npx", "tsx", "apps/cli/src/main.ts"]
+ENTRYPOINT ["node", "--import", "tsx", "apps/cli/src/main.ts"]

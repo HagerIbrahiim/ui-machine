@@ -12,6 +12,10 @@
     "@uim/design-twin": "*",
     "@uim/docker-boxes": "*",
     "@uim/git-local": "*",
-    "tsx": "^4.23.16"
+    "tsx": "^4.23.16",
+    "@uim/store": "*"
+  },
+  "exports": {
+    "./local": "./src/local.ts"
   }
 }

@@ -1,7 +1,9 @@
-# UI Machine v2, phase 1: the core engine run from a command line.
+# UI Machine v2, phase 2: a database, a queue and a worker that runs several jobs at once.
 # Build the images:   docker compose --profile images build
-# Start the boxes:    docker compose up -d figma egress
-# Run one job:        docker compose run --rm worker run --repo /repos/repo.git --figma "<link>" --frame 1:2=Won* --name "Card" --base release-18
+# Start everything:   docker compose up -d
+# Use it:             docker compose run --rm cli enqueue --repo /repos/repo.git --figma "<link>" --frame 1:2=Won* --name "Card"
+#                     docker compose run --rm cli status | logs <job> --follow | cancel <job>
+#                     docker compose run --rm -it cli secrets set /repos/repo.git AUTH_TOKEN
 name: uim
 services:
   figma:
@@ -21,24 +23,65 @@ services:
     container_name: uim-egress
     restart: unless-stopped
 
+  # Jobs, queue, encrypted project values, logs. Not published to the host: only the machine reaches it.
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: uim
+      POSTGRES_DB: uim
+      POSTGRES_PASSWORD_FILE: /run/secrets/db-password
+    secrets: [db-password]
+    volumes: ['uim-db:/var/lib/postgresql/data']
+    healthcheck:
+      test: ['CMD', 'pg_isready', '-U', 'uim', '-d', 'uim']
+      interval: 5s
+      retries: 20
+    restart: unless-stopped
+
   worker:
     build: { context: .., dockerfile: v2/images/worker/Dockerfile }
     image: uim-worker
-    profiles: [cli]
-    environment:
+    container_name: uim-worker
+    entrypoint: ['node', '--import', 'tsx', 'apps/worker/src/main.ts']
+    init: true
+    # Time to stop running jobs and put them back in the queue.
+    stop_grace_period: 90s
+    depends_on: { db: { condition: service_healthy } }
+    environment: &machine-env
+      UIM_DATABASE_URL: postgres://uim@db:5432/uim
+      UIM_DATABASE_PASSWORD_FILE: /run/secrets/db-password
+      UIM_SECRETS_KEY_FILE: /run/secrets/secrets-key
+      UIM_CLAUDE_TOKEN_FILE: /run/secrets/claude-token
       UIM_JOBS_ROOT: /jobs
       UIM_JOBS_VOLUME: uim-jobs
-      UIM_GRADLE_VOLUME: uim-gradle-w1
+      UIM_GRADLE_VOLUME_PREFIX: uim-gradle-w
       UIM_GRADLE_RO_CACHE: '${GRADLE_CACHE:-}'
       UIM_FIGMA_BOX_URL: http://figma:7080
-      UIM_SECRETS_FILE: '${SECRETS_FILE:+/run/secrets/project.env}'
-      UIM_CLAUDE_TOKEN_FILE: /run/secrets/claude-token
-    volumes:
+      UIM_SELF_CONTAINER: uim-worker
+      UIM_SLOTS: '${UIM_SLOTS:-2}'
+      UIM_MIN_FREE_GB: '${UIM_MIN_FREE_GB:-20}'
+      UIM_JOB_MINUTES: '${UIM_JOB_MINUTES:-90}'
+      # Free space is checked on the PC's own drive, where Docker keeps its data.
+      UIM_DISK_CHECK_PATH: /host-disk
+    secrets: [db-password, secrets-key, claude-token]
+    volumes: &machine-volumes
       - /var/run/docker.sock:/var/run/docker.sock
       - uim-jobs:/jobs
       - '${TEST_REPO:?set TEST_REPO in v2/.env}:/repos/repo.git'
-      - '${CLAUDE_TOKEN_FILE:?set CLAUDE_TOKEN_FILE in v2/.env}:/run/secrets/claude-token:ro'
-      - '${SECRETS_FILE:-/dev/null}:/run/secrets/project.env:ro'
+      - '${UIM_HOME:?set UIM_HOME in v2/.env}:/host-disk:ro'
+    restart: unless-stopped
+
+  # The command line: docker compose run --rm cli <command>
+  cli:
+    image: uim-worker
+    profiles: [cli]
+    depends_on: { db: { condition: service_healthy } }
+    environment:
+      <<: *machine-env
+      UIM_SELF_CONTAINER: ''
+      UIM_USER: '${UIM_USER:-}'
+    secrets: [db-password, secrets-key, claude-token]
+    volumes: *machine-volumes
 
   # Images the worker starts per job. Built only, never run by compose.
   build-compose:
@@ -50,7 +93,13 @@ services:
     image: uim-agent
     profiles: [images]
 
+# Each is a file on this PC that only its owner can read. Never in the repo, never in .env.
+secrets:
+  db-password: { file: '${UIM_HOME}/db-password' }
+  secrets-key: { file: '${UIM_HOME}/secrets-key' }
+  claude-token: { file: '${CLAUDE_TOKEN_FILE:?set CLAUDE_TOKEN_FILE in v2/.env}' }
+
 volumes:
   figma-login: { external: true, name: figma-docker-test-login2 }
+  uim-db: { name: uim-db }
   uim-jobs: { name: uim-jobs }
-  uim-gradle-w1: { name: uim-gradle-w1 }

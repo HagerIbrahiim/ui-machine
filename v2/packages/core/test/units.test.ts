@@ -7,6 +7,7 @@ import {
   figmaFileKey,
   forbiddenChanges,
   loadProjectSettings,
+  maskedValues,
   normalizeNodeId,
   pascalCase,
   pullRequestBody,
@@ -26,6 +27,17 @@ describe('Masker', () => {
   it('masks the longer secret whole when one contains another', () => {
     const m = new Masker(['abcd', 'abcdefgh']);
     expect(m.mask('x abcdefgh y')).toBe('x •••• y');
+  });
+});
+
+describe('maskedValues', () => {
+  it('masks real secrets and leaves plain values such as a username', () => {
+    const values = maskedValues({
+      env: { TOKEN: 's3cr3t-token', USER: 'mobilawy' },
+      masked: ['TOKEN', 'MISSING'],
+    });
+    expect(values).toEqual(['s3cr3t-token']);
+    expect(new Masker(values).mask('mobilawy_wallet uses s3cr3t-token')).toBe('mobilawy_wallet uses ••••');
   });
 });
 

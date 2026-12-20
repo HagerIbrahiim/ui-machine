@@ -141,16 +141,30 @@ export interface Sandbox {
     jobId: string;
     adapter: Adapter;
     project: ProjectInfo;
-    secrets: Record<string, string>;
+    secrets: ProjectSecrets;
     claudeEnv: Record<string, string>;
   }): Promise<JobBoxes>;
 }
 
 // ---------------------------------------------------------------- secrets and Claude
 
+/**
+ * A project's build values. `env` goes to the build box only, never to the agent box.
+ * `masked` lists the names whose values are hidden in every log: real secrets. A plain value such as a
+ * username is used but not masked, or common words in the code would vanish from the logs.
+ */
+export interface ProjectSecrets {
+  env: Record<string, string>;
+  masked: string[];
+}
+
 export interface SecretsBox {
-  /** Values for the build box only. Never given to the agent box. */
-  forProject(repo: string): Promise<Record<string, string>>;
+  forProject(repo: string): Promise<ProjectSecrets>;
+}
+
+/** The values to mask in logs. */
+export function maskedValues(s: ProjectSecrets): string[] {
+  return s.masked.map((n) => s.env[n]).filter((v): v is string => !!v);
 }
 
 export interface ClaudeAuth {
