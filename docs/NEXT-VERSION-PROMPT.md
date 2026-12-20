@@ -153,6 +153,14 @@ Keep this list current. Anything pushed out of v2 goes here, so it is never lost
 | Per-user "Connect Figma" | Shared machine Figma account is enough to start |
 | Slack DM when a screen is done | PR email from GitHub/Bitbucket covers it at first |
 | `preview/` APK for viewing on a phone | Compose-specific; decide later whether it becomes an adapter feature |
+| Personal Figma, preferred way: our own Figma plugin with a "Send to UI Machine" button, run in the user's own Figma | Free, no API limits, any file the user sees; needs a plugin built and installed once per user |
+| Figma REST API as a second design source | Free seats get ~20 Tier-1 reads/month; only worth it with a paid Dev/Full seat |
+
+## 4c. Decided in Step A (2026-12-20)
+
+- **Language:** TypeScript for website, API, core and workers. Kotlin only inside the Compose adapter's render harness.
+- **Architecture:** monorepo; Next.js (website + API); PostgreSQL; pg-boss queue in the same database (its ~2 s check for new jobs is the only polling left); configurable workers; a fresh container per job, deleted at the end, with only that project's secrets as environment variables (no `local.properties` file in the work folder); live logs by Server-Sent Events, masked before storing; shared read-only Gradle cache plus a small writable one per worker. Later: Redis queue, a vault for secrets, Kubernetes, only if needed.
+- **Design source:** Design Twin in the Figma container, behind a "design source" interface (list frames, thumbnails, export frame), called directly (no folder polling). One shared machine Figma account; each team shares its files with it once. Build and test first: (1) opening any pasted file automatically, (2) whether "can view" access is enough for the plugin. Files are matched by name (the plugin cannot read the file key); two files with the same name → stop with a clear message.
 
 ## 5. Still open: you propose, the user approves
 
