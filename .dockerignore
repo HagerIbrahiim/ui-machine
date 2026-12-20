@@ -5,3 +5,4 @@
 v2/**/node_modules
 v2/**/*.env
 builder/plugin/**/evals
+v2/**/.next

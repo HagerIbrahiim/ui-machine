@@ -1,0 +1,146 @@
+import {
+  ProviderAuthError,
+  type Permission,
+  type ProviderId,
+  type RepoInfo,
+  type RepoProvider,
+} from '@uim/providers';
+import { ensureProject, type KeyRing, type Sql } from '@uim/store';
+import { providerToken } from './accounts.ts';
+
+export type Providers = Partial<Record<ProviderId, RepoProvider>>;
+
+export interface ProjectView {
+  id: number;
+  provider: ProviderId;
+  repo: string;
+  defaultBranch: string | null;
+  permission: Permission;
+}
+
+/** The user may not do this. The message is shown as is. */
+export class NotAllowed extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'NotAllowed';
+  }
+}
+
+/**
+ * Who may see and do what, always asked from GitHub/Bitbucket (cached for a minute), so the website's
+ * access is exactly the repo's access. Every page and action goes through here, on the server.
+ */
+export class Access {
+  private readonly cache = new Map<string, { at: number; value: unknown }>();
+
+  constructor(
+    private readonly sql: Sql,
+    private readonly keys: KeyRing,
+    readonly providers: Providers,
+    private readonly ttlMs = 60_000,
+  ) {}
+
+  private async cached<T>(key: string, load: () => Promise<T>): Promise<T> {
+    const hit = this.cache.get(key);
+    if (hit && Date.now() - hit.at < this.ttlMs) return hit.value as T;
+    const value = await load();
+    this.cache.set(key, { at: Date.now(), value });
+    if (this.cache.size > 5000) this.cache.delete(this.cache.keys().next().value!);
+    return value;
+  }
+
+  private provider(id: string): RepoProvider {
+    const p = this.providers[id as ProviderId];
+    if (!p) throw new NotAllowed(`${id} is not set up on this machine`);
+    return p;
+  }
+
+  async token(userId: number, provider: ProviderId): Promise<string | null> {
+    return providerToken(this.sql, this.keys, userId, this.provider(provider));
+  }
+
+  /** null: no access (or no account on that provider). */
+  async permission(userId: number, provider: ProviderId, fullName: string): Promise<Permission | null> {
+    return this.cached(`perm:${userId}:${provider}:${fullName}`, async () => {
+      const token = await this.token(userId, provider);
+      if (!token) return null;
+      return (await this.provider(provider).repo(token, fullName))?.permission ?? null;
+    });
+  }
+
+  /** Every repo the user can read, from every connected provider, newest first. */
+  async myRepos(userId: number): Promise<{ repos: RepoInfo[]; reconnect: ProviderId[] }> {
+    const repos: RepoInfo[] = [];
+    const reconnect: ProviderId[] = [];
+    for (const id of Object.keys(this.providers) as ProviderId[]) {
+      try {
+        const token = await this.token(userId, id);
+        if (!token) continue;
+        repos.push(...(await this.cached(`repos:${userId}:${id}`, () => this.provider(id).repos(token))));
+      } catch (e) {
+        if (e instanceof ProviderAuthError) reconnect.push(id);
+        else throw e;
+      }
+    }
+    repos.sort((a, b) => (b.updatedAt ?? '').localeCompare(a.updatedAt ?? ''));
+    return { repos, reconnect };
+  }
+
+  /** Anyone who can read the repo can add it; it then appears for every teammate with access. */
+  async addProject(userId: number, provider: ProviderId, fullName: string): Promise<number> {
+    const token = await this.token(userId, provider);
+    const found = token ? await this.provider(provider).repo(token, fullName) : null;
+    if (!found) throw new NotAllowed(`You cannot read ${fullName} on ${this.provider(provider).label}.`);
+    const project = await ensureProject(this.sql, provider, found.info.fullName);
+    await this.sql`
+      UPDATE projects SET default_branch = ${found.info.defaultBranch}, added_by = COALESCE(added_by, ${userId})
+      WHERE id = ${project.id}`;
+    return project.id;
+  }
+
+  /** Projects on providers the user connected, that the user can read now. */
+  async myProjects(userId: number): Promise<ProjectView[]> {
+    const rows = await this.sql<
+      Array<{ id: number; provider: ProviderId; repo: string; defaultBranch: string | null }>
+    >`
+      SELECT p.id::int, p.provider, p.repo, p.default_branch AS "defaultBranch"
+      FROM projects p JOIN accounts a ON a.provider = p.provider AND a.user_id = ${userId}
+      ORDER BY p.repo`;
+    const views = await Promise.all(
+      rows.map(async (r) => {
+        const permission = await this.permission(userId, r.provider, r.repo).catch(() => null);
+        return permission ? { ...r, permission } : null;
+      }),
+    );
+    return views.filter((v): v is ProjectView => v !== null);
+  }
+
+  /** The project, if the user can read it. Otherwise "not found", so nobody learns which repos exist. */
+  async project(userId: number, projectId: number): Promise<ProjectView> {
+    const [r] = await this.sql<
+      Array<{ id: number; provider: string; repo: string; defaultBranch: string | null }>
+    >`
+      SELECT id::int, provider, repo, default_branch AS "defaultBranch" FROM projects WHERE id = ${projectId}`;
+    if (!r || r.provider === 'local') throw new NotAllowed('Project not found.');
+    const permission = await this.permission(userId, r.provider as ProviderId, r.repo);
+    if (!permission) throw new NotAllowed('Project not found.');
+    return { ...r, provider: r.provider as ProviderId, permission };
+  }
+
+  /** Repo admins only, asked from the provider again (not cached), at the moment of the change. */
+  async requireAdmin(userId: number, projectId: number): Promise<ProjectView> {
+    const p = await this.project(userId, projectId);
+    this.cache.delete(`perm:${userId}:${p.provider}:${p.repo}`);
+    const now = await this.permission(userId, p.provider, p.repo);
+    if (now !== 'admin') throw new NotAllowed(`Only admins of ${p.repo} can change its build values.`);
+    return { ...p, permission: now };
+  }
+
+  async branches(userId: number, projectId: number, query?: string): Promise<string[]> {
+    const p = await this.project(userId, projectId);
+    const token = await this.token(userId, p.provider);
+    return this.cached(`branches:${userId}:${projectId}:${query ?? ''}`, () =>
+      this.provider(p.provider).branches(token!, p.repo, query),
+    );
+  }
+}

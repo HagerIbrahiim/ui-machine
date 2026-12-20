@@ -1,4 +1,4 @@
-# UI Machine v2, phase 2: a database, a queue and a worker that runs several jobs at once.
+# UI Machine v2, phase 3: website and login, plus the database, queue and worker of phase 2.
 # Build the images:   docker compose --profile images build
 # Start everything:   docker compose up -d
 # Use it:             docker compose run --rm cli enqueue --repo /repos/repo.git --figma "<link>" --frame 1:2=Won* --name "Card"
@@ -71,6 +71,27 @@ services:
       - '${UIM_HOME:?set UIM_HOME in v2/.env}:/host-disk:ro'
     restart: unless-stopped
 
+  # The website: http://localhost:3000 (only this PC can open it).
+  web:
+    build: { context: .., dockerfile: v2/images/web/Dockerfile }
+    image: uim-web
+    depends_on:
+      db: { condition: service_healthy }
+      worker: { condition: service_started } # the worker sets up the database tables
+    ports: ['127.0.0.1:3000:3000']
+    environment:
+      UIM_DATABASE_URL: postgres://uim@db:5432/uim
+      UIM_DATABASE_PASSWORD_FILE: /run/secrets/db-password
+      UIM_SECRETS_KEY_FILE: /run/secrets/secrets-key
+      UIM_PUBLIC_URL: '${UIM_PUBLIC_URL:-http://localhost:3000}'
+      GITHUB_CLIENT_ID: '${GITHUB_CLIENT_ID:-}'
+      GITHUB_APP_SLUG: '${GITHUB_APP_SLUG:-}'
+      GITHUB_CLIENT_SECRET_FILE: /run/secrets/github-client-secret
+      BITBUCKET_CLIENT_ID: '${BITBUCKET_CLIENT_ID:-}'
+      BITBUCKET_CLIENT_SECRET_FILE: /run/secrets/bitbucket-client-secret
+    secrets: [db-password, secrets-key, github-client-secret, bitbucket-client-secret]
+    restart: unless-stopped
+
   # The command line: docker compose run --rm cli <command>
   cli:
     image: uim-worker
@@ -98,6 +119,9 @@ secrets:
   db-password: { file: '${UIM_HOME}/db-password' }
   secrets-key: { file: '${UIM_HOME}/secrets-key' }
   claude-token: { file: '${CLAUDE_TOKEN_FILE:?set CLAUDE_TOKEN_FILE in v2/.env}' }
+  # The OAuth apps' secrets. An empty file turns that login off.
+  github-client-secret: { file: '${UIM_HOME}/github-client-secret' }
+  bitbucket-client-secret: { file: '${UIM_HOME}/bitbucket-client-secret' }
 
 volumes:
   figma-login: { external: true, name: figma-docker-test-login2 }

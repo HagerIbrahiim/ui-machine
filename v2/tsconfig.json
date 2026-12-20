@@ -11,7 +11,16 @@
     "resolveJsonModule": true,
     "allowImportingTsExtensions": true,
     "noEmit": true,
-    "types": ["node"]
+    "types": [
+      "node"
+    ]
   },
-  "include": ["packages/*/src", "packages/*/test", "apps/*/src"]
+  "include": [
+    "packages/*/src",
+    "packages/*/test",
+    "apps/*/src"
+  ],
+  "exclude": [
+    "apps/web"
+  ]
 }

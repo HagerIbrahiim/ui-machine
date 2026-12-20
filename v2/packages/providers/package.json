@@ -1,0 +1,12 @@
+{
+  "name": "@uim/providers",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "arctic": "^3.7.0"
+  }
+}
