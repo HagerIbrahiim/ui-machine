@@ -131,7 +131,7 @@ Never make a silent choice (the first trial used a semi-transparent app blue ins
 
 - **Queue + a configurable number of parallel workers** (start with 2–3). Each job fully isolated (own folder, own secrets). Parallel does not hurt quality; resources do (Gradle needs 4–9 GB RAM). Users see their place in the queue.
 - **Per-project configuration and rules**, read by Claude from the user's repo. Exact location/format is still open (proposal: a `.ui-machine/` folder with config, rules, design map). This replaces the hard-coded `design-map.md`.
-- **Compose only.** No XML projects exist.
+- **Framework-agnostic core, Compose is the first adapter** (decided 2026-12-20, replaces "Compose only"). The core (website, queue, workers, Figma pull, comparison, report, PR) knows nothing about Android. Everything stack-specific lives in an **adapter**: how to build, how to render and measure, Claude's coding rules for that stack, its Docker image, its secrets format. Each project names its adapter in its config (e.g. `stack: android-compose`). Every adapter returns the **same measurement format**, so comparison and report never change. Only the Compose adapter is built in v2. Proof the seam is clean: the core's tests run with a small fake adapter. No XML projects exist.
 - Runs on a PC for now, but **must be server-ready** from day one.
 
 ### Security (top priority for the user, never skip it)
@@ -143,7 +143,20 @@ Never make a silent choice (the first trial used a semi-transparent app blue ins
 - A job sees **only its own project's** secrets.
 - No personal accounts inside the machine: repo access through each user's login or a dedicated machine account, never one person's SSH key.
 
+## 4b. Known later-phase work (not in v2, but designed for)
+
+Keep this list current. Anything pushed out of v2 goes here, so it is never lost.
+
+| Item | Why later |
+|---|---|
+| Adapters for other stacks (React/web, SwiftUI, Flutter) | No team is waiting for them; each one is a new build + render + measure path |
+| Per-user "Connect Figma" | Shared machine Figma account is enough to start |
+| Slack DM when a screen is done | PR email from GitHub/Bitbucket covers it at first |
+| `preview/` APK for viewing on a phone | Compose-specific; decide later whether it becomes an adapter feature |
+
 ## 5. Still open: you propose, the user approves
+
+> **How the user wants decisions made (2026-12-20):** the user is not an Android, frontend or backend developer. **Decide** using best practices and clean code, explain the choice simply, and ask only for a veto. Anything that would grow the scope goes to section 4b, not into v2.
 
 Decide each with a short comparison table and a clear recommendation, in simple words:
 
