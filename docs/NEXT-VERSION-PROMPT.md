@@ -1,0 +1,194 @@
+# UI Machine v2: handoff prompt
+
+> **For the user:** open a new Claude Code session in `D:\trianglz\ui-machine` and send:
+> `Read docs/NEXT-VERSION-PROMPT.md and start Step A.`
+> Everything we agreed on is in this file. You do not need to explain it again.
+
+---
+
+## 1. Who you are working with
+
+- The user is **not a backend engineer**. You are their technical validator: choose the best approach, justify it, and write the code to the best practices of the language you pick.
+- Talk to them in **simple Egyptian Arabic**, short sentences, headings, bullets, tables. Explain any technical term in one plain sentence.
+- **Push back** when something they say has a better alternative. Be honest about trade-offs ("best, but takes longer" vs "easier, faster").
+- Do not rush. One topic at a time. When you ask questions, ask **one at a time**, with your recommendation first.
+
+## 2. What exists today (the POC)
+
+Read `README.md` first. It explains the POC in detail. Short version:
+
+- A developer pushes a `ui/*` branch with `ui-request.json` (one Figma link). The machine builds the screen in **Jetpack Compose**, measures it against Figma, fixes up to 8 times, and pushes code + a `ui-report/` folder back to the same branch.
+- Written in **Bash + Python + Kotlin**, in **2 Docker containers** (`figma/`, `builder/`), started by `compose.yaml`.
+- `builder/plugin/` is the third-party **Design Twin** plugin (we did not write it). It exports Figma designs and compares measurements.
+- It achieved its POC goal: push in, code out, nobody in the middle (first trial: 16 Dec 2026, one small card, 13 minutes).
+
+### How the POC really ran
+
+Everything ran on **one PC** (the user's):
+
+- A colleague pushed to **Bitbucket**. `bridge/sync.sh` on the PC polled Bitbucket every 15 s with **the PC's own SSH access**, copied `ui/*` branches into `bridge.git`, and pushed results back.
+- `local.properties`, the Claude token and the Gradle cache were read from folders on the PC (`SECRETS_DIR`, `CLAUDE_TOKEN_FILE`, `GRADLE_CACHE` in `.env`).
+- **ngrok** (`tunnel/`) exposed only the **Figma screen** (port 6080), so someone could log in to Figma remotely. It did not run the machine.
+
+### Known problems
+
+| Problem | Where |
+|---|---|
+| **Hard-coded to one project**: one Figma file, one repo, Mobil Care colours in `design-map.md`, default module `common` | `.env`, `builder/design-map.md`, `builder/job.sh` |
+| **The Kotlin harness imports Mobil Care's own theme classes** (`MobilCareLightColors`, `MobilCareDimensImpl`, `MobilCareComposeUIComponentsImpl`), so it only compiles inside Mobil Care. The harness must stay Kotlin (it runs inside the Android project as a Robolectric test to draw and measure Compose), but the theme must come from per-project config | `builder/harness/DesignTwinHarness.kt` |
+| **Polling everywhere**: every 15 s for pushes, every 3 s for design pulls, waits up to 20 min for a design | `builder/watch.sh`, `figma/pull-loop.sh`, `builder/job.sh` |
+| **One job at a time**, all jobs share one work folder `/work/repo` | `builder/watch.sh`, `builder/job.sh` |
+| **One Figma link per request** | `ui-request.json` |
+| **Logs do not hide secrets** | everywhere |
+| **Plain-text password** for the ngrok address inside the project folder | `tunnel/policy.yml` (rotate it if this folder is ever shared) |
+| Report folder `ui-report/` lands in the code and must be deleted before merge | `builder/job.sh` |
+| Disk usage: drive C dropped to 4 GB during a run | see README |
+
+`local.properties` in Mobil Care holds tokens to download **private company libraries** (`authToken`, `mobilawyUsername`, `mobilawyToken`) plus E2E keys. Without them the build fails. `settings.gradle` reads them from **environment variables first**, then the file.
+
+## 3. The goal
+
+Turn the POC into a tool **any developer on the Android team** can use on **their own repo**, with **their own rules**, keeping the same core job: Figma frames in, verified Compose code out as a pull request.
+
+## 4. Already decided with the user (do not re-open unless you find a real problem)
+
+### User experience
+
+**Entry point: a website.**
+
+#### Accounts and login
+
+**One UI Machine account per developer, with several connected accounts** (like Vercel or Netlify).
+
+- Log in with **either** GitHub or Bitbucket. No email/password of our own, so there is no site password to leak.
+- Then connect the other one from a "Connect your accounts" page, or later from settings. Logging in with either one opens the same account.
+- A developer with only Bitbucket (or only GitHub) just uses that one. Nothing forces them to connect the other.
+- Users see only repos they can access in the connected providers.
+
+```
+┌─ Connect your accounts ─────────────────────┐
+│  GitHub      ✅ Connected  (ahmed-dev)        │
+│  Bitbucket   [ Connect ]                     │
+│  Figma       [ Connect ]   ← later phase     │
+│  Slack       [ Connect ]   ← later phase     │
+│                         [ Continue → ]       │
+└──────────────────────────────────────────────┘
+```
+
+- **Add project** shows **one merged list** of repos from all connected providers, each tagged `[GitHub]` / `[Bitbucket]`, with search. A project added once by anyone appears ready for teammates with repo access.
+- **Home** shows screens and projects from both providers together, each tagged.
+- **The pull request opens where the repo lives** (Bitbucket PR for Bitbucket repos, GitHub PR for GitHub repos).
+
+#### Figma and Slack come later (optional, last phase)
+
+- **Slack** is truly optional: without it, users follow progress on the site and get the PR email from GitHub/Bitbucket.
+- **Figma**: *someone's* Figma access is always required, because the machine has to read the design. Start with a **shared machine Figma account** (as in the POC): each team invites it once to their Figma files as a viewer, and users connect nothing. Later, add **"Connect Figma"** per user, so each developer can use any file they can see without the invite step.
+- Build everything else first, then add personal Figma connection and Slack.
+
+```
+FIRST TIME (once)
+  Login with GitHub or Bitbucket → connect the other one (optional)
+  → "Add your first project" → pick a repo from the merged list
+  → site checks the repo for the project's setup/rules files
+       found → ok;  missing → [ Create them for me ] opens a PR with templates
+  → Project secrets: paste local.properties content (skipped if not needed)
+       stored encrypted, nobody can see it again, not even who pasted it
+  → (later phase) connect Figma and Slack
+
+EVERY TIME AFTER
+  Open site (still logged in) → [ New screen ]
+  → pick project, module
+  → Code goes to: (•) New branch from [base ▾]   ( ) My existing branch [▾]
+       branch lists are fetched live from Bitbucket/GitHub every time
+  → paste ONE Figma page link → site shows all frames as PICTURES
+  → click the frames you want → give each a state name (one marked default)
+  → Notes → [ Build ]
+  → progress page (can close the site, the job keeps running)
+  → PR email from GitHub/Bitbucket
+  → (later phase) private Slack DM: Done ✅ / Stopped ❌ + Figma-vs-app picture + PR link
+```
+
+- **Multiple frames = one screen with all its states.** States can be anything (won, lost, expanded, selected…), not only loading/empty/error. Output: one composable with a state parameter + one preview per state. Verification and the report cover **each state** against its frame.
+- State names come **from the user**, never guessed. Prefill from clear frame names; empty and required when the name is unclear (e.g. `Frame 4821`). If the frames look like different screens, ask whether to build them separately.
+- **Users see only the repos they can access** in Bitbucket/GitHub. No new permission system. A project added once by anyone is visible to teammates who have repo access.
+- **Home page** is simple: `[+ New screen]`, "My screens" (status + PR link), "My projects". Not a heavy dashboard.
+- **Database is needed**: users, projects, requests, status, logs. Refresh loses nothing.
+- **Progress page**: steps on top (like a delivery tracker: got design ✅, builds ✅, Claude writing ⏳ try 3/8, final check, PR ready), **full live logs below** (collapsible). On failure, logs open at the error line. Users are developers, so hide nothing.
+- **Result**: a **pull request**, with the report and side-by-side pictures in the PR description, so no `ui-report/` folder in the code.
+- **Notification**: private Slack DM to the requester only, not a channel.
+
+### When Claude (inside a job) stops vs continues
+
+| Level | When | Examples |
+|---|---|---|
+| 🛑 **Stop** with a clear reason | Cannot produce something correct | rules file missing or invalid; Figma link inaccessible / no node-id; module does not exist; project does not build before any change; change needs forbidden files (Gradle, config, signing); two rules contradict each other |
+| ⚠️ **Continue and flag** in a "Decisions to review" section of the report | Claude made a choice itself | Figma colour/font not in the rules; existing component close but not identical; rule and Figma disagree (**the rule wins**) |
+| ✅ Continue | Everything is clear | — |
+
+Never make a silent choice (the first trial used a semi-transparent app blue instead of Figma's exact colour, unreported).
+
+### Scale and platform
+
+- **Queue + a configurable number of parallel workers** (start with 2–3). Each job fully isolated (own folder, own secrets). Parallel does not hurt quality; resources do (Gradle needs 4–9 GB RAM). Users see their place in the queue.
+- **Per-project configuration and rules**, read by Claude from the user's repo. Exact location/format is still open (proposal: a `.ui-machine/` folder with config, rules, design map). This replaces the hard-coded `design-map.md`.
+- **Compose only.** No XML projects exist.
+- Runs on a PC for now, but **must be server-ready** from day one.
+
+### Security (top priority for the user, never skip it)
+
+- Secrets stored **encrypted** on the server, per project. Never shown after saving.
+- Secrets **never** committed to Git (the POC already excluded `local.properties`, keep that).
+- Secrets **masked in all logs** (users watch logs live).
+- Claude inside a job must not print, copy or send secrets.
+- A job sees **only its own project's** secrets.
+- No personal accounts inside the machine: repo access through each user's login or a dedicated machine account, never one person's SSH key.
+
+## 5. Still open: you propose, the user approves
+
+Decide each with a short comparison table and a clear recommendation, in simple words:
+
+1. **Language and stack** (TypeScript, Python, Kotlin, Go, other). Note: changing the language alone will not fix performance. The slowness comes from polling and the Gradle build, so recommend the **architecture** too (webhooks instead of polling, a real job queue).
+2. **Architecture**: website, API, database, queue, workers, how workers build Android projects in isolation, Gradle cache sharing.
+3. **Getting design data for the frame picker.** The POC used Design Twin inside a Figma desktop container because it works on the **free Figma plan with no Figma API**. Option B needs frame thumbnails and design data from a pasted link. Find the best way that works first with the **shared machine Figma account** (agreed starting point), and later with per-user "Connect Figma". Say what each costs in time and plan limits.
+4. **Where per-project rules live** and their format.
+5. **Claude usage**: one shared token or per team; how to track cost per project/user.
+6. **Hosting target** for later (what the server needs).
+7. Anything else you find that we missed. Raise it, do not decide alone.
+
+## 6. How to work
+
+### Step A: agree on the whole picture (no code)
+
+1. Read `README.md`, `compose.yaml`, `builder/`, `figma/`, `bridge/`, `tunnel/`, and skim `builder/plugin/README.md`.
+2. Tell the user in a few lines what you understood. Wait for their OK.
+3. Go through the open points in section 5, **one at a time**, with a recommendation each.
+4. Write **one spec file**: `docs/spec.md` (UX, language + why, architecture, security, per-project config, open risks).
+5. The user approves the spec. **No code before that.**
+
+### Step B: build in small phases (one at a time)
+
+Proposed phases (adjust in the spec if needed):
+
+1. Core engine: the same job as the POC, rewritten cleanly in the chosen stack, already multi-repo and multi-frame ready. No website yet.
+2. Queue + configurable parallel workers + encrypted per-project secrets + masked logs.
+3. Website + login with GitHub or Bitbucket + connect the other provider + merged project list + live branches.
+4. Frame picker with pictures (option B) + state names, using the shared machine Figma account.
+5. Progress page (steps + live logs) + PR with report, opened on the right provider.
+6. Server-ready packaging.
+7. Optional, last: per-user "Connect Figma" + Slack DM when a screen is done.
+
+For **each phase**: write a short plan, get the user's OK, build with tests, verify it really works (run it, do not just claim it), review the code, show the result, then move to the next phase.
+
+### The rule for choosing "agree first" vs "one by one"
+
+> Can a later decision break work done before it?
+> - **Yes** → agree first (language, architecture, UX).
+> - **No** → go one by one.
+> Either way, every build step must be small enough to check.
+
+## 7. Do not
+
+- Do not delete or change the POC files. Keep them as reference; build v2 beside them.
+- Do not push to the real Bitbucket repo, create accounts, or touch real secrets without asking the user first.
+- Do not copy secret values into any file, log, prompt or message.
+- Do not write code before the spec is approved.

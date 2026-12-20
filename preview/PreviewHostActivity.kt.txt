@@ -1,0 +1,53 @@
+package com.trianglz.designtwin.preview
+
+import android.content.Context
+import android.content.res.Configuration
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.width
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.dp
+import com.trianglz.common.modules.ui.compose_views.MobilCareComposeUIComponentsImpl
+import com.trianglz.common.modules.ui.theme.MobilCareDimensImpl
+import com.trianglz.common.modules.ui.theme.MobilCareLightColors
+import com.trianglz.common.modules.ui.theme.Shapes
+import com.trianglz.common.modules.ui.theme.Typography
+import com.trianglz.core_compose.presentation.compose_ui.BaseTheme
+import java.util.Locale
+
+/** Shows one sample composable on a phone, in Arabic, with the app's real theme. */
+class PreviewHostActivity : ComponentActivity() {
+    private val theme = BaseTheme().apply {
+        lightBaseColors = MobilCareLightColors()
+        darkBaseColors = MobilCareLightColors()
+        shapes = Shapes
+        typography = Typography
+        dimens = setOf(MobilCareDimensImpl())
+        mainUIComponents = setOf(MobilCareComposeUIComponentsImpl())
+    }
+
+    override fun attachBaseContext(base: Context) {
+        val arabic = Locale("ar")
+        Locale.setDefault(arabic)
+        val config = Configuration(base.resources.configuration).apply { setLocale(arabic); setLayoutDirection(arabic) }
+        super.attachBaseContext(base.createConfigurationContext(config))
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        setContent {
+            // The theme paints its own white background, so the dark one must be inside it. Outside, it hides see-through corners.
+            theme.Base_Theme(darkTheme = false) {
+                Box(Modifier.fillMaxSize().background(Color(0xFF3A3F4A)), contentAlignment = Alignment.Center) {
+                    Box(Modifier.width(__WIDTH__.dp)) { __CALL__() }
+                }
+            }
+        }
+    }
+}

@@ -1,0 +1,71 @@
+{
+  "skill_name": "help",
+  "evals": [
+    {
+      "id": 1,
+      "prompt": "hey i just installed this design twin plugin in claude code, what does it actually do and how do i get claude talking to my figma file?",
+      "expected_output": "Explains both connection modes (dtwin CLI, figma-mcp server), what each lets Claude do, and the short steps to open a connection (plugin running in Figma, then pick CLI or MCP). Hands off to /designtwin:extract for actually pulling data, without reciting the full flag/tool reference inline.",
+      "files": [],
+      "expectations": [
+        "Mentions the dtwin CLI as one way to connect",
+        "Mentions the figma-mcp / MCP server as the other way to connect",
+        "States the Figma file must be open with the plugin running (not headless)",
+        "Names at least one concrete next step to actually open a connection (e.g. import the plugin, run dtwin --list, register .mcp.json)",
+        "Points to /designtwin:extract for actually pulling data rather than reciting the full CLI flag or MCP tool reference inline",
+        "Does not fabricate commands, flags, or tool names that don't exist in the repo (dtwin flags, figma_* tool names)"
+      ]
+    },
+    {
+      "id": 2,
+      "prompt": "is there a way for claude to just read my figma file directly instead of me exporting stuff manually?",
+      "expected_output": "Identifies this as answered by the CLI/MCP connection (not manual export), briefly contrasts the CLI (one-shot/daemon, read-only, writes to design/) vs MCP (live, interactive, in-conversation), and gives the short path to get one running.",
+      "files": [],
+      "expectations": [
+        "Answers yes and points at the CLI and/or MCP connection as the direct-read alternative to manual export",
+        "Distinguishes the CLI (writes files to design/, one-shot or daemon) from the MCP server (live, interactive tool calls)",
+        "States the Figma file must be open with the plugin running",
+        "Gives a concrete first action rather than only describing concepts abstractly",
+        "Does not claim this works headlessly or without the Figma desktop plugin running"
+      ]
+    },
+    {
+      "id": 3,
+      "prompt": "what's this figma-mcp thing i see in the bridge folder, do i need it?",
+      "expected_output": "Explains figma-mcp is the live/interactive MCP connection (vs the dtwin CLI's one-shot/bulk reads), that it's optional (not required for the CLI path), what it lets Claude do (live tool calls, figma_export_url for pasted links, safe writes), and how it gets registered (in the consuming project, not this repo).",
+      "files": [],
+      "expectations": [
+        "Correctly identifies figma-mcp as the MCP server / interactive connection, distinct from the dtwin CLI",
+        "States it is optional — the CLI path works without it",
+        "Mentions it needs to be registered (.mcp.json) in the project being built, not in this repo",
+        "Mentions at least one concrete capability it adds (live queries, pasting a Figma link, or safe writes)",
+        "Does not claim the MCP server is required to use Design Twin at all"
+      ]
+    },
+    {
+      "id": 4,
+      "prompt": "i ran dtwin --list and it just dies with EADDRINUSE, port 8787 already in use. what now?",
+      "expected_output": "Diagnoses from the troubleshooting reference: only one bridge can hold 8787. Tells the user to run dtwin doctor first (troubleshooting.md's rule for connection-shaped problems, EADDRINUSE included: it checks the daemon, the port and who holds it), or dtwin --daemon-status / dtwin status to see whether a daemon is up (a daemon means ordinary commands route through it, and current MCP servers share the bridge too), otherwise something else holds the port: a one-shot dtwin pull still running, a stale bun process, or an MCP server from an older install. Wait for the pull or stop the stale process; if the error names a socket from an earlier dtwin version, dtwin --stop stops that daemon.",
+      "files": [],
+      "expectations": [
+        "Explains that only one bridge process can hold port 8787 at a time",
+        "Makes the first check `dtwin doctor` (it reports the daemon and who holds the port) or `dtwin --daemon-status` / `dtwin status`, before stopping or killing anything",
+        "Says a running daemon and current MCP servers share the bridge, so neither needs stopping",
+        "Names a one-shot pull still running, a stale bun process, or an MCP server from an older install as the likely holder",
+        "Does not tell the user to kill a current MCP server",
+        "Does not invent flags or tools that do not exist"
+      ]
+    },
+    {
+      "id": 5,
+      "prompt": "the plugin in figma just says offline and my pull gets rejected with a 401",
+      "expected_output": "Identifies a bridge-token mismatch: run dtwin --token-status to see which token source is winning (a FIGMA_BRIDGE_TOKEN export shadowing the saved token is the usual surprise), then dtwin --show-token and re-paste it into the plugin's Bridge token field and Save. Mentions --rotate-token as a common cause.",
+      "files": [],
+      "expectations": [
+        "Identifies the cause as a bridge token mismatch between the plugin and the bridge",
+        "Recommends dtwin --token-status and/or dtwin --show-token",
+        "Tells the user to re-paste the token into the plugin's Bridge token field and Save",
+        "Does not suggest passing the token as a command-line value (there is no --token <value> flag)"
+      ]
+    }
+  ]
+}

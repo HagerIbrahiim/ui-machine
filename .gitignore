@@ -1,0 +1,25 @@
+# --- Secrets: never commit ---
+.env
+.env.*
+tunnel/policy.yml
+local.properties
+*.token
+*.key
+*.pem
+
+# --- Company code and data (Mobil Care), not ours to publish ---
+seed/
+repo.git/
+bridge.git/
+tmp/
+runs/
+
+# --- Build outputs ---
+preview/*.apk
+build/
+.gradle/
+node_modules/
+
+# --- IDE ---
+.idea/
+*.iml
