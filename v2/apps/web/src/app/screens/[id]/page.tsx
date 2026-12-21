@@ -1,60 +1,47 @@
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
-import { NotAllowed } from '@uim/auth';
-import { getJob } from '@uim/store';
+import { readLogs } from '@uim/store';
+import { cancelScreen, runAgain } from '@/lib/actions';
+import { FINISHED, jobForUser } from '@/lib/jobs';
 import { machine } from '@/lib/server';
 import { requireUser } from '@/lib/session';
-import { Card, ProviderTag, button } from '@/lib/ui';
+import { Card, ErrorNote, ProviderTag } from '@/lib/ui';
+import { Progress } from './progress';
+import { Result } from './result';
+import { statusOf } from './status';
 
 export const dynamic = 'force-dynamic';
 
-const JOB_ID = /^\d{8}-\d{6}-[a-z0-9]{1,6}$/;
-
-const said: Record<string, string> = {
-  queued: 'Waiting in the queue',
-  running: 'Running',
-  cancel_requested: 'Stopping',
-  done: 'Done',
-  stopped: 'Stopped',
-  cancelled: 'Cancelled',
-  failed: 'Failed',
-};
-
-/** A simple job page. The full progress page (steps, live logs, cancel) comes next. */
-export default async function ScreenJob({ params }: { params: Promise<{ id: string }> }) {
+/** The progress page: live steps and logs, cancel and run again, and what was asked. */
+export default async function ScreenJob({
+  params,
+  searchParams,
+}: {
+  params: Promise<{ id: string }>;
+  searchParams: Promise<{ error?: string }>;
+}) {
   const user = await requireUser();
   const { id } = await params;
-  if (!JOB_ID.test(id)) notFound();
-  const m = machine();
-  const job = await getJob(m.sql, id);
-  if (!job) notFound();
+  const { error } = await searchParams;
   // Whoever can read the repo may see its jobs; anyone else gets "not found".
-  const project = await m.access.project(user.id, job.projectId).catch((e) => {
-    if (e instanceof NotAllowed) notFound();
-    throw e;
-  });
+  const view = await jobForUser(user.id, id);
+  if (!view) notFound();
+  const { job, project, canCancel } = view;
+  const lines = await readLogs(machine().sql, id);
   const r = job.request;
-  const prUrl = job.result?.prUrl;
-  const finished = ['done', 'stopped', 'cancelled', 'failed'].includes(job.status);
+  const finished = FINISHED.includes(job.status);
   return (
     <>
       <h1 className="mb-6 text-xl font-semibold">{r.screenName}</h1>
-      <Card title="Status">
-        <p className="text-lg font-medium">
-          {said[job.status] ?? job.status}
-          {job.status === 'queued' && job.position ? ` (place ${job.position})` : ''}
-          {job.status === 'running' && job.step ? `: ${job.step}` : ''}
-        </p>
-        {job.reason && <p className="mt-2 text-sm text-slate-700">{job.reason}</p>}
-        {prUrl && /^https:\/\//.test(prUrl) && (
-          <a href={prUrl} className={`${button} mt-4 inline-block`} target="_blank" rel="noreferrer">
-            Open the pull request
-          </a>
-        )}
-        {!finished && (
-          <p className="mt-3 text-xs text-slate-500">Reload the page to see the latest status.</p>
-        )}
-      </Card>
+      <ErrorNote error={error} />
+      <Progress
+        jobId={job.id}
+        initialStatus={statusOf(job)}
+        initialLines={lines.map((l) => ({ ...l, at: l.at.toISOString() }))}
+        cancelAction={canCancel && !finished ? cancelScreen.bind(null, job.id) : null}
+        runAgainAction={finished && project.permission !== 'read' ? runAgain.bind(null, job.id) : null}
+      />
+      {job.result && <Result jobId={job.id} result={job.result} />}
       <Card title="Request">
         <dl className="grid grid-cols-[8rem_1fr] gap-y-2 text-sm">
           <dt className="text-slate-500">Job</dt>

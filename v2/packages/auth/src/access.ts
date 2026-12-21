@@ -139,13 +139,22 @@ export class Access {
   /** Repo admins only, checked fresh. */
   async requireAdmin(userId: number, projectId: number): Promise<ProjectView> {
     const p = await this.fresh(userId, projectId);
-    if (p.permission !== 'admin') throw new NotAllowed(`Only admins of ${p.repo} can change its build values.`);
+    if (p.permission !== 'admin')
+      throw new NotAllowed(`Only admins of ${p.repo} can change its build values.`);
     return p;
   }
 
-  /** Anyone who can read the repo now, checked fresh (used before a job is queued). */
-  async requireReader(userId: number, projectId: number): Promise<ProjectView> {
-    return this.fresh(userId, projectId);
+  /**
+   * Repo write access, checked fresh. A job pushes a branch with the requester's own token, so a read-only
+   * user would only learn at the very end that the push was refused.
+   */
+  async requireWriter(userId: number, projectId: number): Promise<ProjectView> {
+    const p = await this.fresh(userId, projectId);
+    if (p.permission === 'read')
+      throw new NotAllowed(
+        `You can read ${p.repo} but not push to it, and the screen arrives as a branch with a pull request. Ask a repo admin for write access.`,
+      );
+    return p;
   }
 
   /** True when `branch` exists on the repo right now (asked live, not cached). */

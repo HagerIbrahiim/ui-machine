@@ -1,7 +1,7 @@
 import { execFile } from 'node:child_process';
 import { appendFile, cp, mkdtemp, mkdir, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { promisify } from 'node:util';
 
 const run = promisify(execFile);
@@ -13,7 +13,32 @@ export function redactUrls(text: string): string {
 
 export const MACHINE_AUTHOR = { name: 'UI Machine', email: 'ui-machine@localhost' };
 
+/**
+ * Credentials of cloned repos, kept in this process only. A clone URL with a token would otherwise stay in
+ * `<repo>/.git/config`, and the build and agent boxes mount that folder. So after a clone `origin` points to
+ * the URL without the token, and a command that talks to `origin` is given the full URL just for that run.
+ */
+const credentials = new Map<string, string>();
+const NETWORK = new Set(['push', 'fetch', 'pull', 'ls-remote']);
+
+/** The URL without user and password, or null when it has none. */
+export function withoutCredentials(remote: string): string | null {
+  if (!/^https?:\/\//i.test(remote)) return null;
+  const u = new URL(remote);
+  if (!u.username && !u.password) return null;
+  u.username = '';
+  u.password = '';
+  return u.toString();
+}
+
+/** Drops a cloned repo's credentials (when its job ends). */
+export function forgetCredentials(repoDir: string): void {
+  credentials.delete(resolve(repoDir));
+}
+
 export async function git(cwd: string, args: string[]): Promise<string> {
+  const secret = NETWORK.has(args[0] ?? '') ? credentials.get(resolve(cwd)) : undefined;
+  if (secret) args = args.map((a) => (a === 'origin' ? secret : a));
   try {
     const { stdout } = await run('git', args, {
       cwd,
@@ -38,6 +63,11 @@ export async function git(cwd: string, args: string[]): Promise<string> {
 export async function cloneBranch(remote: string, branch: string, dir: string): Promise<void> {
   await mkdir(dirname(dir), { recursive: true });
   await git(dirname(dir), ['clone', '--quiet', '--single-branch', '--branch', branch, remote, dir]);
+  const plain = withoutCredentials(remote);
+  if (plain) {
+    await git(dir, ['remote', 'set-url', 'origin', plain]);
+    credentials.set(resolve(dir), remote);
+  }
 }
 
 /** Every changed path since `base`, tracked or new, ignoring what .gitignore and info/exclude hide. */

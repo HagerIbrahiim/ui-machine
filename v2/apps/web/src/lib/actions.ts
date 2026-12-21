@@ -5,7 +5,8 @@ import { redirect } from 'next/navigation';
 import { LoginRefused, NotAllowed, SESSION_COOKIE, deleteSession, disconnect } from '@uim/auth';
 import type { JobRequest } from '@uim/core';
 import type { ProviderId } from '@uim/providers';
-import { enqueue, newJobId } from '@uim/store';
+import { enqueue, newJobId, requestCancel } from '@uim/store';
+import { FINISHED, OPEN_JOBS_PER_USER, jobForUser, openJobs } from './jobs';
 import { checkNewScreen } from './new-screen';
 import { machine } from './server';
 import { requireUser } from './session';
@@ -85,9 +86,6 @@ export async function deleteValue(projectId: number, formData: FormData) {
   back(path, error);
 }
 
-/** At most this many of one user's jobs wait or run at once (stops double clicks and runaway loops). */
-const OPEN_JOBS_PER_USER = 5;
-
 export interface NewScreenState {
   error?: string;
 }
@@ -101,15 +99,11 @@ export async function createScreen(_prev: NewScreenState, formData: FormData): P
   const m = machine();
   let id: string;
   try {
-    // Asked from GitHub/Bitbucket now, not from the cache: only people who can read the repo may queue a job.
-    const project = await m.access.requireReader(user.id, v.projectId);
+    // Asked from GitHub/Bitbucket now, not from the cache: only people who can push to the repo may queue a job.
+    const project = await m.access.requireWriter(user.id, v.projectId);
     if (!(await m.access.branchExists(user.id, project.id, v.base)))
       return { error: `Branch "${v.base}" is not on ${project.repo}. Pick one from the list.` };
-    const [open] = await m.sql<Array<{ n: number }>>`
-      SELECT count(*)::int AS n FROM jobs
-      WHERE user_id = ${user.id} AND status IN ('queued', 'running', 'cancel_requested')`;
-    if ((open?.n ?? 0) >= OPEN_JOBS_PER_USER)
-      return { error: `You already have ${OPEN_JOBS_PER_USER} screens waiting or running. Wait for one to end.` };
+    if ((await openJobs(user.id)) >= OPEN_JOBS_PER_USER) return { error: TOO_MANY };
     const request: JobRequest = {
       id: newJobId(),
       repo: project.repo,
@@ -127,4 +121,54 @@ export async function createScreen(_prev: NewScreenState, formData: FormData): P
     return { error: refusal(e) };
   }
   redirect(`/screens/${id}`);
+}
+
+const TOO_MANY = `You already have ${OPEN_JOBS_PER_USER} screens waiting or running. Wait for one to end.`;
+
+/** Stops a queued or running job. Only its requester or a repo admin (asked fresh) may. */
+export async function cancelScreen(id: string): Promise<void> {
+  const user = await requireUser();
+  const view = await jobForUser(user.id, id);
+  if (!view) back('/');
+  let error: string | undefined;
+  try {
+    if (view!.job.userId !== user.id) await machine().access.requireAdmin(user.id, view!.project.id);
+    await requestCancel(machine().sql, id, user.name);
+  } catch (e) {
+    error =
+      e instanceof NotAllowed
+        ? 'Only the person who asked for this screen, or a repo admin, can cancel it.'
+        : refusal(e);
+  }
+  back(`/screens/${id}`, error);
+}
+
+/**
+ * Queues the same request again, as a new job. It runs with the clicker's own token, so the clicker needs
+ * write access, like on the New screen page.
+ */
+export async function runAgain(id: string): Promise<void> {
+  const user = await requireUser();
+  const view = await jobForUser(user.id, id);
+  if (!view) back('/');
+  const { job, project } = view!;
+  let newId: string | null = null;
+  let error: string | undefined;
+  try {
+    if (!FINISHED.includes(job.status)) throw new NotAllowed('This screen is still waiting or running.');
+    await machine().access.requireWriter(user.id, project.id);
+    if ((await openJobs(user.id)) >= OPEN_JOBS_PER_USER) throw new NotAllowed(TOO_MANY);
+    const request: JobRequest = { ...job.request, id: newJobId(), requester: user.name };
+    await enqueue(machine().sql, {
+      projectId: project.id,
+      provider: project.provider,
+      request,
+      userId: user.id,
+    });
+    newId = request.id;
+  } catch (e) {
+    error = refusal(e);
+  }
+  if (newId) redirect(`/screens/${newId}`);
+  back(`/screens/${id}`, error);
 }

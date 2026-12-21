@@ -33,21 +33,44 @@ export function checkFigmaUrl(raw: string): string | null {
   return url.toString();
 }
 
+/** The design file a link points to, or null. */
+export function figmaFileKey(link: string): string | null {
+  const ok = checkFigmaUrl(link);
+  return ok ? (/^\/(?:design|file)\/([A-Za-z0-9]+)/.exec(new URL(ok).pathname)?.[1] ?? null) : null;
+}
+
+export interface FrameRef {
+  nodeId: string;
+  /** The design file, when a link was given (a bare id has none). */
+  fileKey: string | null;
+  /** The link as given, with only `node-id` kept (Figma adds tracking values). */
+  link: string | null;
+}
+
 /**
- * A frame id as Figma shows it: `57339:18059`, the URL form `57339-18059`, or a whole frame link
- * (`...?node-id=57339-18059`). Returns `57339:18059`, or null.
+ * A frame as people get it from Figma: the frame's link ("Copy link to selection", `...?node-id=57339-18059`),
+ * or just its id, `57339:18059` or `57339-18059`. Null when it is neither.
  */
-export function normaliseNodeId(raw: string): string | null {
-  let v = raw.trim();
+export function readFrame(raw: string): FrameRef | null {
+  const v = raw.trim();
   if (/^https?:\/\//i.test(v)) {
-    try {
-      v = new URL(v).searchParams.get('node-id') ?? '';
-    } catch {
-      return null;
-    }
+    const ok = checkFigmaUrl(v);
+    if (!ok) return null;
+    const url = new URL(ok);
+    const m = /^(\d+)[:-](\d+)$/.exec(url.searchParams.get('node-id') ?? '');
+    if (!m) return null;
+    const nodeId = `${m[1]}:${m[2]}`;
+    url.search = `?node-id=${m[1]}-${m[2]}`;
+    url.hash = '';
+    return { nodeId, fileKey: figmaFileKey(ok), link: url.toString() };
   }
   const m = /^(\d+)[:-](\d+)$/.exec(v);
-  return m ? `${m[1]}:${m[2]}` : null;
+  return m ? { nodeId: `${m[1]}:${m[2]}`, fileKey: null, link: null } : null;
+}
+
+/** Just the id of a frame link or id, `57339:18059`, or null. */
+export function normaliseNodeId(raw: string): string | null {
+  return readFrame(raw)?.nodeId ?? null;
 }
 
 const STATE = /^[A-Za-z][A-Za-z0-9 _-]*$/;
@@ -69,21 +92,25 @@ export function checkNewScreen(f: FormData): Checked {
   if (base.length > LIMITS.branch || !BRANCH.test(base) || base.includes('..'))
     return fail(`"${base}" is not a valid branch name.`);
 
-  const figmaUrl = checkFigmaUrl(text(f, 'figmaUrl'));
-  if (!figmaUrl)
-    return fail('Paste the Figma link of the design file (it starts with https://www.figma.com/design/).');
-
   const nodes = f.getAll('frameNode').map(String);
   const states = f.getAll('frameState').map((s) => String(s).trim());
   const defaultRow = Number(f.get('default') ?? 0);
   const frames: StateFrame[] = [];
+  const links: string[] = [];
+  const files = new Set<string>();
   for (let i = 0; i < nodes.length; i++) {
     const rawNode = nodes[i]!.trim();
     const state = states[i] ?? '';
     if (!rawNode && !state) continue; // an empty row is ignored
     const row = `Frame ${i + 1}`;
-    const nodeId = normaliseNodeId(rawNode);
-    if (!nodeId) return fail(`${row}: the frame id must look like 57339:18059 (or paste the frame's link).`);
+    const ref = readFrame(rawNode);
+    if (!ref)
+      return fail(
+        `${row}: paste the frame's link from Figma (right-click the frame → Copy link to selection).`,
+      );
+    const nodeId = ref.nodeId;
+    if (ref.link) links.push(ref.link);
+    if (ref.fileKey) files.add(ref.fileKey);
     if (!state) return fail(`${row}: give the state a name, e.g. Gold.`);
     if (state.length > LIMITS.state || !STATE.test(state))
       return fail(`${row}: a state name uses letters, digits, spaces, - or _, and starts with a letter.`);
@@ -99,6 +126,14 @@ export function checkNewScreen(f: FormData): Checked {
     seenNodes.add(fr.nodeId);
     seenStates.add(fr.state.toLowerCase());
   }
+  if (files.size > 1)
+    return fail('The frames come from different Figma files. One screen is built from one file.');
+  // The first frame's link stands for the design: the engine reads the file from it, the PR links to it.
+  const figmaUrl = links[0];
+  if (!figmaUrl)
+    return fail(
+      "Paste at least one frame's link from Figma, so the machine knows which design file to open.",
+    );
   if (frames.filter((fr) => fr.isDefault).length !== 1) {
     if (frames.length > 1) return fail('Mark one frame as the default state.');
     frames[0]!.isDefault = true;

@@ -63,7 +63,12 @@ services:
       UIM_JOB_MINUTES: '${UIM_JOB_MINUTES:-90}'
       # Free space is checked on the PC's own drive, where Docker keeps its data.
       UIM_DISK_CHECK_PATH: /host-disk
-    secrets: [db-password, secrets-key, claude-token]
+      # To refresh the requester's GitHub/Bitbucket token when a job starts (clone, push, pull request).
+      GITHUB_CLIENT_ID: '${GITHUB_CLIENT_ID:-}'
+      GITHUB_CLIENT_SECRET_FILE: /run/secrets/github-client-secret
+      BITBUCKET_CLIENT_ID: '${BITBUCKET_CLIENT_ID:-}'
+      BITBUCKET_CLIENT_SECRET_FILE: /run/secrets/bitbucket-client-secret
+    secrets: [db-password, secrets-key, claude-token, github-client-secret, bitbucket-client-secret]
     volumes: &machine-volumes
       - /var/run/docker.sock:/var/run/docker.sock
       - uim-jobs:/jobs
@@ -89,7 +94,10 @@ services:
       GITHUB_CLIENT_SECRET_FILE: /run/secrets/github-client-secret
       BITBUCKET_CLIENT_ID: '${BITBUCKET_CLIENT_ID:-}'
       BITBUCKET_CLIENT_SECRET_FILE: /run/secrets/bitbucket-client-secret
+      # The job pictures (Figma next to the app) shown on the progress page.
+      UIM_JOBS_ROOT: /jobs
     secrets: [db-password, secrets-key, github-client-secret, bitbucket-client-secret]
+    volumes: ['uim-jobs:/jobs:ro']
     restart: unless-stopped
 
   # The command line: docker compose run --rm cli <command>

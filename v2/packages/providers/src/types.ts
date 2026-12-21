@@ -82,3 +82,50 @@ export function checkFullName(fullName: string): string {
   }
   return fullName;
 }
+
+/**
+ * A JSON POST with the user's token. 401 → ProviderAuthError; any other failure throws with the provider's own
+ * message (cut short), which never holds the token.
+ */
+export async function postJson<T>(
+  fetchFn: Fetch,
+  provider: ProviderId,
+  url: string,
+  token: string,
+  body: unknown,
+  extraHeaders: Record<string, string> = {},
+): Promise<T> {
+  const res = await fetchFn(url, {
+    method: 'POST',
+    headers: {
+      authorization: `Bearer ${token}`,
+      accept: 'application/json',
+      'content-type': 'application/json',
+      'user-agent': 'ui-machine',
+      ...extraHeaders,
+    },
+    body: JSON.stringify(body),
+  });
+  if (res.status === 401) throw new ProviderAuthError(provider);
+  if (!res.ok) {
+    const text = await res.text().catch(() => '');
+    throw new Error(`${provider} refused (${res.status}): ${providerMessage(text)}`);
+  }
+  return (await res.json()) as T;
+}
+
+/** The readable part of an error answer from GitHub or Bitbucket. */
+function providerMessage(text: string): string {
+  try {
+    const j = JSON.parse(text) as {
+      message?: string;
+      errors?: Array<{ message?: string }>;
+      error?: { message?: string };
+    };
+    const parts = [j.message, j.error?.message, ...(j.errors ?? []).map((e) => e.message)].filter(Boolean);
+    if (parts.length > 0) return parts.join('; ').slice(0, 300);
+  } catch {
+    // not JSON
+  }
+  return text.slice(0, 300) || 'no details';
+}

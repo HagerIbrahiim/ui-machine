@@ -33,6 +33,8 @@ export interface SlotContext {
   /** Masked, and stored line by line. */
   log: Logger;
   masker: Masker;
+  /** Masks more values in this job's logs from now on (e.g. the requester's git token). */
+  maskAlso: (values: string[]) => void;
   /** Decrypted for this job's build box only. */
   secrets: ProjectSecrets;
 }
@@ -174,7 +176,8 @@ export class Worker {
     this.print(`slot ${slot}: job ${job.id} (try ${job.attempt})`);
 
     const writer = new LogWriter(sql, job.id, (l) => this.print(`${job.id} ${l}`));
-    let masker = new Masker(this.o.alwaysMasked ?? []);
+    let maskList = [...(this.o.alwaysMasked ?? [])];
+    let masker = new Masker(maskList);
     // The project's secrets are known only once decrypted, so the masker is swapped in then.
     const log = new MaskedLogger({ mask: (s) => masker.mask(s) }, (kind, line) => writer.push(kind, line));
 
@@ -195,8 +198,13 @@ export class Worker {
 
     try {
       const secrets = await this.o.store.forBuild(job.projectId);
-      masker = new Masker([...maskedValues(secrets), ...(this.o.alwaysMasked ?? [])]);
-      const result = await this.o.run(job, { slot, signal, log, masker, secrets });
+      maskList = [...maskedValues(secrets), ...maskList];
+      masker = new Masker(maskList);
+      const maskAlso = (values: string[]) => {
+        maskList = [...maskList, ...values];
+        masker = new Masker(maskList);
+      };
+      const result = await this.o.run(job, { slot, signal, log, masker, maskAlso, secrets });
       await writer.flush();
       await finish(
         sql,

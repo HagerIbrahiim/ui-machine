@@ -8,10 +8,12 @@
   },
   "dependencies": {
     "@uim/adapter-compose": "*",
+    "@uim/auth": "*",
     "@uim/core": "*",
     "@uim/design-twin": "*",
     "@uim/docker-boxes": "*",
     "@uim/git-local": "*",
+    "@uim/providers": "*",
     "@uim/store": "*",
     "tsx": "^4.23.16",
     "@uim/cli": "*"

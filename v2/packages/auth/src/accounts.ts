@@ -105,16 +105,21 @@ export async function disconnect(sql: Sql, userId: number, provider: ProviderId)
 }
 
 /**
- * The user's token for a provider, refreshed when it is about to expire. null when the user has no
- * account there. A refused refresh removes the saved login, so the page can ask to connect again.
+ * The user's token for a provider, refreshed when it would expire within `minValidMs` (default 5 minutes; a
+ * job asks for its whole run). null when the user has no account there. A refused refresh marks the saved
+ * login expired, so the page can ask to connect again.
+ *
+ * The refresh runs with the account row locked: the website and the workers may need the same token at the
+ * same moment, and GitHub refresh tokens work only once.
  */
 export async function providerToken(
   sql: Sql,
   keys: KeyRing,
   userId: number,
   provider: RepoProvider,
+  minValidMs = 5 * 60 * 1000,
 ): Promise<string | null> {
-  const [row] = await sql<
+  const read = (q: Sql, lock: boolean) => q<
     Array<{
       providerUserId: string;
       keyId: string;
@@ -125,31 +130,56 @@ export async function providerToken(
     }>
   >`
     SELECT provider_user_id AS "providerUserId", key_id AS "keyId", iv, ciphertext, tag, access_expires_at AS "expiresAt"
-    FROM accounts WHERE user_id = ${userId} AND provider = ${provider.id}`;
-  if (!row) return null;
-  const ctx = context(provider.id, row.providerUserId);
-  const saved = JSON.parse(keys.open(row, ctx)) as { accessToken: string; refreshToken: string | null };
-  const soon = Date.now() + 5 * 60 * 1000;
-  if (!row.expiresAt || row.expiresAt.getTime() > soon) return saved.accessToken;
-  if (!saved.refreshToken) throw new ProviderAuthError(provider.id);
+    FROM accounts WHERE user_id = ${userId} AND provider = ${provider.id} ${lock ? q`FOR UPDATE` : q``}`;
+  const validLongEnough = (expiresAt: Date | null) =>
+    !expiresAt || expiresAt.getTime() > Date.now() + minValidMs;
+  const open = (row: {
+    providerUserId: string;
+    keyId: string;
+    iv: Buffer;
+    ciphertext: Buffer;
+    tag: Buffer;
+  }) =>
+    JSON.parse(keys.open(row, context(provider.id, row.providerUserId))) as {
+      accessToken: string;
+      refreshToken: string | null;
+    };
 
-  let fresh: Tokens;
-  try {
-    fresh = await provider.refresh(saved.refreshToken);
-  } catch {
-    await sql`UPDATE accounts SET access_expires_at = now() WHERE user_id = ${userId} AND provider = ${provider.id}`;
-    throw new ProviderAuthError(provider.id);
-  }
-  const s = keys.seal(
-    JSON.stringify({
-      accessToken: fresh.accessToken,
-      refreshToken: fresh.refreshToken ?? saved.refreshToken,
-    }),
-    ctx,
-  );
-  await sql`
-    UPDATE accounts SET key_id = ${s.keyId}, iv = ${s.iv}, ciphertext = ${s.ciphertext}, tag = ${s.tag},
-      access_expires_at = ${fresh.expiresAt ?? null}, updated_at = now()
-    WHERE user_id = ${userId} AND provider = ${provider.id}`;
-  return fresh.accessToken;
+  const [first] = await read(sql, false);
+  if (!first) return null;
+  if (validLongEnough(first.expiresAt)) return open(first).accessToken;
+
+  let refused = false;
+  const token = await sql.begin(async (tx) => {
+    const [row] = await read(tx as unknown as Sql, true);
+    if (!row) return null;
+    const saved = open(row);
+    if (validLongEnough(row.expiresAt)) return saved.accessToken; // refreshed meanwhile by someone else
+    if (!saved.refreshToken) {
+      refused = true;
+      return null;
+    }
+    let fresh: Tokens;
+    try {
+      fresh = await provider.refresh(saved.refreshToken);
+    } catch {
+      await tx`UPDATE accounts SET access_expires_at = now() WHERE user_id = ${userId} AND provider = ${provider.id}`;
+      refused = true;
+      return null;
+    }
+    const s = keys.seal(
+      JSON.stringify({
+        accessToken: fresh.accessToken,
+        refreshToken: fresh.refreshToken ?? saved.refreshToken,
+      }),
+      context(provider.id, row.providerUserId),
+    );
+    await tx`
+      UPDATE accounts SET key_id = ${s.keyId}, iv = ${s.iv}, ciphertext = ${s.ciphertext}, tag = ${s.tag},
+        access_expires_at = ${fresh.expiresAt ?? null}, updated_at = now()
+      WHERE user_id = ${userId} AND provider = ${provider.id}`;
+    return fresh.accessToken;
+  });
+  if (refused) throw new ProviderAuthError(provider.id);
+  return token;
 }

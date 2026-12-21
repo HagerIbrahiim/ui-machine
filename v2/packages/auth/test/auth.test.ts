@@ -111,6 +111,34 @@ describe.skipIf(!hasDb)('auth', async () => {
       await sql`UPDATE accounts SET access_expires_at = now() WHERE user_id = ${me.userId}`;
       await expect(providerToken(sql, keys, me.userId, bitbucket)).rejects.toThrow(ProviderAuthError);
     });
+
+    it('gives a job a token that lasts its whole run', async () => {
+      const { bitbucket } = setup();
+      const me = await person(bitbucket).login();
+      await sql`UPDATE accounts SET access_expires_at = now() + interval '30 minutes' WHERE user_id = ${me.userId}`;
+      const page = await providerToken(sql, keys, me.userId, bitbucket);
+      expect(await providerToken(sql, keys, me.userId, bitbucket)).toBe(page); // 30 minutes are enough for a page
+      const job = await providerToken(sql, keys, me.userId, bitbucket, 105 * 60_000);
+      expect(job).not.toBe(page); // not for a 90-minute job
+    });
+
+    it('refreshes only once when the website and a worker ask at the same moment', async () => {
+      const { bitbucket } = setup();
+      const me = await person(bitbucket).login();
+      await sql`UPDATE accounts SET access_expires_at = now() WHERE user_id = ${me.userId}`;
+      let refreshes = 0;
+      const real = bitbucket.refresh.bind(bitbucket);
+      bitbucket.refresh = async (t: string) => {
+        refreshes++;
+        return real(t);
+      };
+      const [a, b] = await Promise.all([
+        providerToken(sql, keys, me.userId, bitbucket),
+        providerToken(sql, keys, me.userId, bitbucket),
+      ]);
+      expect(a).toBe(b);
+      expect(refreshes).toBe(1);
+    });
   });
 
   describe('access', () => {
@@ -149,6 +177,15 @@ describe.skipIf(!hasDb)('auth', async () => {
       expect((await access.requireAdmin(ownerUser.userId, id)).permission).toBe('admin');
       github.access.get(owner.id)!.set('team/app', 'read'); // lost admin on GitHub a moment ago
       await expect(access.requireAdmin(ownerUser.userId, id)).rejects.toThrow(NotAllowed);
+    });
+
+    it('lets only people who can push queue a screen', async () => {
+      const { bitbucket, access } = setup();
+      const dev = await person(bitbucket, { 'company/app': 'write' }).login();
+      const viewer = await person(bitbucket, { 'company/app': 'read' }).login();
+      const id = await access.addProject(dev.userId, 'bitbucket', 'company/app');
+      expect((await access.requireWriter(dev.userId, id)).permission).toBe('write');
+      await expect(access.requireWriter(viewer.userId, id)).rejects.toThrow(/not push to it/);
     });
 
     it('caches provider answers for a minute', async () => {

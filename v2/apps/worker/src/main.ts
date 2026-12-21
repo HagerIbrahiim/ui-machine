@@ -3,11 +3,13 @@ import { readdir, rm, statfs } from 'node:fs/promises';
 import { hostname } from 'node:os';
 import { join } from 'node:path';
 import { composeAdapter } from '@uim/adapter-compose';
-import { runJob } from '@uim/core';
+import { providerToken, providersFromEnv, type Providers } from '@uim/auth';
+import { StopError, forgetCredentials, runJob, type GitProvider } from '@uim/core';
 import { DesignTwinSource } from '@uim/design-twin';
 import { DockerSandbox } from '@uim/docker-boxes';
 import { LocalGitProvider } from '@uim/git-local';
 import { FileClaudeAuth } from '@uim/cli/local';
+import { ProviderAuthError, repoGit, type ProviderId } from '@uim/providers';
 import {
   KeyRing,
   SecretStore,
@@ -33,7 +35,11 @@ const KEEP_DAYS = 90;
 async function main(): Promise<void> {
   const sql = connect(databaseUrl());
   await migrate(sql);
-  const store = new SecretStore(sql, new KeyRing(secretsKeySetting()));
+  const keys = new KeyRing(secretsKeySetting());
+  const store = new SecretStore(sql, keys);
+  // Only used to refresh tokens: the callback URL never matters here.
+  const providers = providersFromEnv(new URL('http://localhost'));
+  const timeLimitMs = Number(env('UIM_JOB_MINUTES', '90')) * 60_000;
   const jobsRoot = env('UIM_JOBS_ROOT', '/jobs');
   const claude = new FileClaudeAuth(env('UIM_CLAUDE_TOKEN_FILE', '/run/secrets/claude-token'));
   const design = new DesignTwinSource(env('UIM_FIGMA_BOX_URL', 'http://figma:7080'));
@@ -46,7 +52,7 @@ async function main(): Promise<void> {
     name: env('UIM_WORKER_NAME', hostname()),
     slots: Number(env('UIM_SLOTS', '2')),
     alwaysMasked: Object.values(await claude.env()),
-    timeLimitMs: Number(env('UIM_JOB_MINUTES', '90')) * 60_000,
+    timeLimitMs,
     minFreeBytes: Number(env('UIM_MIN_FREE_GB', '20')) * 1e9,
     freeBytes: async () => {
       const s = await statfs(diskPath);
@@ -55,28 +61,41 @@ async function main(): Promise<void> {
     run: async (job, ctx) => {
       // A job that runs again (after a restart) starts from a clean folder.
       if (job.attempt > 1) await removeJobFolder(jobsRoot, job.id);
-      return runJob(job.request, {
-        jobsRoot,
-        log: ctx.log,
-        signal: ctx.signal,
-        secrets: { forProject: async () => ctx.secrets },
-        design,
-        git: new LocalGitProvider(join(jobsRoot, job.id, 'pull-request')),
-        adapters: [composeAdapter],
-        claude,
-        openFigmaFileKey: () => design.openFileKey(),
-        sandbox: new DockerSandbox({
-          log: ctx.log,
+      let git: Awaited<ReturnType<typeof gitFor>>;
+      try {
+        git = await gitFor(sql, keys, providers, job, jobsRoot, timeLimitMs);
+      } catch (e) {
+        if (!(e instanceof StopError)) throw e;
+        ctx.log.step(`STOPPED: ${e.reason}`);
+        return { status: 'stopped', reason: e.reason, states: [], decisions: '', costUsd: null, minutes: 0 };
+      }
+      if (git.token) ctx.maskAlso([git.token]);
+      try {
+        return await runJob(job.request, {
           jobsRoot,
-          jobsVolume: env('UIM_JOBS_VOLUME', 'uim-jobs'),
-          gradleVolume: `${gradlePrefix}${ctx.slot}`,
-          gradleReadOnlyCache: process.env.UIM_GRADLE_RO_CACHE || undefined,
-          agentImage: env('UIM_AGENT_IMAGE', 'uim-agent'),
-          egressContainer: env('UIM_EGRESS_CONTAINER', 'uim-egress'),
-          egressPort: Number(env('UIM_EGRESS_PORT', '3128')),
-          selfContainer: process.env.UIM_SELF_CONTAINER || hostname(),
-        }),
-      });
+          log: ctx.log,
+          signal: ctx.signal,
+          secrets: { forProject: async () => ctx.secrets },
+          design,
+          git: git.provider,
+          adapters: [composeAdapter],
+          claude,
+          openFigmaFileKey: () => design.openFileKey(),
+          sandbox: new DockerSandbox({
+            log: ctx.log,
+            jobsRoot,
+            jobsVolume: env('UIM_JOBS_VOLUME', 'uim-jobs'),
+            gradleVolume: `${gradlePrefix}${ctx.slot}`,
+            gradleReadOnlyCache: process.env.UIM_GRADLE_RO_CACHE || undefined,
+            agentImage: env('UIM_AGENT_IMAGE', 'uim-agent'),
+            egressContainer: env('UIM_EGRESS_CONTAINER', 'uim-egress'),
+            egressPort: Number(env('UIM_EGRESS_PORT', '3128')),
+            selfContainer: process.env.UIM_SELF_CONTAINER || hostname(),
+          }),
+        });
+      } finally {
+        forgetCredentials(join(jobsRoot, job.id, 'repo'));
+      }
     },
     // The repo copy is the big part (hundreds of MB); the report, pictures and Claude's log stay.
     afterJob: async (job) => {
@@ -101,6 +120,44 @@ async function main(): Promise<void> {
   await worker.start();
   clearInterval(daily);
   await sql.end();
+}
+
+/**
+ * How a job reaches its repo. CLI jobs use the local test copy. Website jobs use the requester's own
+ * GitHub/Bitbucket token, fresh enough to last the whole job (the push and the pull request come last).
+ */
+async function gitFor(
+  sql: Sql,
+  keys: KeyRing,
+  providers: Providers,
+  job: { id: string; projectId: number },
+  jobsRoot: string,
+  timeLimitMs: number,
+): Promise<{ provider: GitProvider; token?: string }> {
+  const [row] = await sql<Array<{ provider: string; userId: number | null }>>`
+    SELECT p.provider, j.user_id::int AS "userId" FROM jobs j JOIN projects p ON p.id = j.project_id
+    WHERE j.id = ${job.id}`;
+  if (!row || row.provider === 'local') {
+    return { provider: new LocalGitProvider(join(jobsRoot, job.id, 'pull-request')) };
+  }
+  const id = row.provider as ProviderId;
+  const label = id === 'github' ? 'GitHub' : 'Bitbucket';
+  const provider = providers[id];
+  if (!provider) throw new StopError(`${label} is not set up on this machine.`);
+  if (row.userId === null)
+    throw new StopError('the person who asked for this screen no longer has an account.');
+  let token: string | null;
+  try {
+    token = await providerToken(sql, keys, row.userId, provider, timeLimitMs + 15 * 60_000);
+  } catch (e) {
+    if (e instanceof ProviderAuthError)
+      throw new StopError(
+        `${label} refused the saved login. Connect ${label} again on the Accounts page, then run again.`,
+      );
+    throw e;
+  }
+  if (!token) throw new StopError(`connect ${label} on the Accounts page, then run again.`);
+  return { provider: repoGit(id, token), token };
 }
 
 async function removeJobFolder(jobsRoot: string, id: string): Promise<void> {

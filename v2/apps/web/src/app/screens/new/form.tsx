@@ -3,6 +3,7 @@
 import { useActionState, useState } from 'react';
 import { createScreen, type NewScreenState } from '@/lib/actions';
 import { ErrorNote, button, input } from '@/lib/ui';
+import { readFrame } from '@/lib/new-screen';
 import { BranchPicker } from './branch-picker';
 
 interface Row {
@@ -22,7 +23,6 @@ const hint = 'mt-1 text-xs text-slate-500';
 export function NewScreenForm({ projectId, branches }: { projectId: number; branches: string[] }) {
   const [state, action, pending] = useActionState<NewScreenState, FormData>(createScreen, {});
   const [base, setBase] = useState('');
-  const [figmaUrl, setFigmaUrl] = useState('');
   const [rows, setRows] = useState<Row[]>([{ key: 0, node: '', state: '' }]);
   const [defaultKey, setDefaultKey] = useState(0);
   const [screenName, setScreenName] = useState('');
@@ -60,67 +60,68 @@ export function NewScreenForm({ projectId, branches }: { projectId: number; bran
         </p>
       </div>
 
-      <div>
-        <label htmlFor="figmaUrl" className={label}>
-          Figma link
-        </label>
-        <input
-          id="figmaUrl"
-          name="figmaUrl"
-          type="url"
-          value={figmaUrl}
-          onChange={(e) => setFigmaUrl(e.target.value)}
-          placeholder="https://www.figma.com/design/…"
-          className={`${input} w-full`}
-          required
-        />
-        <p className={hint}>The link of the design file. Pictures of the frames come in a later version.</p>
-      </div>
-
       <fieldset>
-        <legend className={label}>Frames (one per state)</legend>
+        <legend className={label}>Figma frames (one per state)</legend>
+        <p className="mb-2 text-xs text-slate-500">
+          In Figma: right-click the frame → <span className="font-medium">Copy link to selection</span>, then
+          paste it here and name the state. Several frames make one screen with several states.
+        </p>
         <div className="space-y-2">
-          {rows.map((r, i) => (
-            <div key={r.key} className="flex items-center gap-2">
-              <input
-                name="frameNode"
-                aria-label={`Frame ${i + 1} id`}
-                value={r.node}
-                onChange={(e) => update(r.key, { node: e.target.value })}
-                placeholder="57339:18059 or frame link"
-                className={`${input} w-56 font-mono`}
-                required
-              />
-              <span className="text-slate-400">=</span>
-              <input
-                name="frameState"
-                aria-label={`Frame ${i + 1} state name`}
-                value={r.state}
-                onChange={(e) => update(r.key, { state: e.target.value })}
-                placeholder="State name, e.g. Gold"
-                className={`${input} flex-1`}
-                required
-              />
-              <label className="flex items-center gap-1 text-xs text-slate-600">
-                <input
-                  type="radio"
-                  name="defaultChoice"
-                  checked={r.key === defaultKey}
-                  onChange={() => setDefaultKey(r.key)}
-                />
-                default
-              </label>
-              <button
-                type="button"
-                onClick={() => remove(r.key)}
-                disabled={rows.length === 1}
-                className="px-1 text-slate-400 hover:text-red-700 disabled:invisible"
-                aria-label={`Remove frame ${i + 1}`}
-              >
-                ✕
-              </button>
-            </div>
-          ))}
+          {rows.map((r, i) => {
+            const frame = r.node.trim() ? readFrame(r.node) : null;
+            return (
+              <div key={r.key}>
+                <div className="flex items-center gap-2">
+                  <input
+                    name="frameNode"
+                    aria-label={`Frame ${i + 1} link`}
+                    value={r.node}
+                    onChange={(e) => update(r.key, { node: e.target.value })}
+                    placeholder="https://www.figma.com/design/…?node-id=…"
+                    className={`${input} min-w-0 flex-1`}
+                    required
+                  />
+                  <span className="text-slate-400">=</span>
+                  <input
+                    name="frameState"
+                    aria-label={`Frame ${i + 1} state name`}
+                    value={r.state}
+                    onChange={(e) => update(r.key, { state: e.target.value })}
+                    placeholder="State, e.g. Gold"
+                    className={`${input} w-40`}
+                    required
+                  />
+                  <label className="flex items-center gap-1 text-xs text-slate-600">
+                    <input
+                      type="radio"
+                      name="defaultChoice"
+                      checked={r.key === defaultKey}
+                      onChange={() => setDefaultKey(r.key)}
+                    />
+                    default
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() => remove(r.key)}
+                    disabled={rows.length === 1}
+                    className="px-1 text-slate-400 hover:text-red-700 disabled:invisible"
+                    aria-label={`Remove frame ${i + 1}`}
+                  >
+                    ✕
+                  </button>
+                </div>
+                {r.node.trim() && (
+                  <p className={`mt-1 text-xs ${frame ? 'text-green-700' : 'text-red-700'}`}>
+                    {!frame
+                      ? 'Not a Figma frame link. Right-click the frame → Copy link to selection.'
+                      : frame.link
+                        ? `✓ Frame ${frame.nodeId}`
+                        : `✓ Frame ${frame.nodeId} (paste the link instead, if no other row has one)`}
+                  </p>
+                )}
+              </div>
+            );
+          })}
         </div>
         {rows.length < MAX_FRAMES && (
           <button
@@ -131,10 +132,7 @@ export function NewScreenForm({ projectId, branches }: { projectId: number; bran
             + Add a state
           </button>
         )}
-        <p className={hint}>
-          In Figma: select the frame, then right-click → Copy link to selection, and paste it here. Several
-          frames make one screen with several states; the default one is shown first.
-        </p>
+        <p className={hint}>The default state is the one shown first.</p>
       </fieldset>
 
       <div className="flex gap-4">
