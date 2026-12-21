@@ -14,16 +14,15 @@ add their own repo and build a screen end to end. Agreed order:
 
 | # | Work | State |
 |---|---|---|
-| 1 | Accuracy (text heights) | **running in another chat**, see "Accuracy progress" in 4b |
+| 1 | Accuracy (text heights, app theme) | **done**, commit `abebd1f`: Loyalty card 0 high / 5 medium, see "Accuracy progress" in 4b |
 | 2 | **New screen page**: Figma link + state names + frame ids, **no frame pictures** (pictures = later) | **next, this chat** |
 | 3 | Progress page (steps + live logs) + PR opened on Bitbucket/GitHub | after 2 |
 | 4 | Cloudflare Tunnel so colleagues reach the site from the PC | after 3 |
 | 5 | Rehearsal with a colleague's account and repo | last |
 
-**Two chats work at the same time in this folder.** Accuracy touches only `v2/packages/adapter-compose/**`,
-`v2/packages/core/src/{report,runner,types}.ts` and their tests. The New screen chat must not edit those files, must
-commit only its own files, and must never stash, reset or switch branch. Those accuracy files are uncommitted
-right now (the accuracy chat commits them when the user asks).
+**Accuracy is finished and committed** (`abebd1f`). Still open there, for later: corner radius is not measured,
+and results vary a little from run to run (consider "best of two"). Other chats may be working in this folder:
+commit only your own files, never stash, reset or switch branch.
 
 **New screen page, what it must do** (spec phase 4, reduced): a signed-in user picks one of their projects and a
 live branch (base), pastes a Figma link, adds one or more frames as `node id = state name` (one marked default),
@@ -44,8 +43,10 @@ Show the job id and link to a simple job page (the full progress page is step 3)
 - Test project: `trianglz/mobil_care` (project 5). Test card: Loyalty Main Card, Figma
   `https://www.figma.com/design/oPROzE1hUlX2u9EtH7WYQI/Mobil-Care`, frames `57339:18059=Blue*`,
   `57384:12259=Gold`, `57384:12298=Silver`, module `common`.
-- Base branch for Mobil Care jobs: **`ui/compose-upgrade`** once the accuracy chat pushes it (same as
-  `release-18` plus Compose BOM 2026.05.00, needed for `LineHeightStyle.Mode.Tight`). Until then `release-18`.
+- Base branch for Mobil Care jobs: **`ui/compose-upgrade`** (pushed to Bitbucket and copied into the local
+  `repo.git`; `27448a5` = real `release-18` `9583c63` plus Compose BOM 2026.05.00, needed for
+  `LineHeightStyle.Mode.Tight`). Without it text comes out taller than Figma; the Mobil Care team decides
+  whether to merge that upgrade into their release branch.
 - If Docker Desktop will not start: a stuck `%LOCALAPPDATA%\Docker\run` folder; rename it and start Docker.
 - PRs go to `ui/*` branches, never `master`. Ask the user before the first real push or PR on Mobil Care.
 
