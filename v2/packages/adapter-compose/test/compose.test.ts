@@ -11,7 +11,9 @@ import {
   writeRenderFiles,
 } from '@uim/adapter-compose';
 import { composeBuildRunner, gradleErrors, newestJava, pickTestTask } from '@uim/adapter-compose/build';
-import { iconSizeDeltas, rawToMeasured } from '../src/raw-to-measured.ts';
+import { iconSizeDeltas, rawToMeasured, textFitDeltas } from '../src/raw-to-measured.ts';
+import { appColors } from '../src/app-colors.ts';
+import { findAppTheme, themeProblem } from '../src/app-theme.ts';
 
 const tmp = () => mkdtempSync(join(tmpdir(), 'uim-compose-'));
 
@@ -105,6 +107,75 @@ describe('render files', () => {
     const theme = readFileSync(join(repo, 'design/render/ProjectTheme.kt'), 'utf8');
     expect(theme).not.toMatch(/import .*(MobilCare|trianglz)/);
     expect(existsSync(join(repo, 'design/target.json'))).toBe(true);
+  });
+
+  it('warns when the theme was left plain, and not once it is filled', async () => {
+    const repo = write(tmp(), { 'design/export/pages/P/Card__1_1.json': JSON.stringify(SCREEN) });
+    const project = {
+      repoDir: repo,
+      module: 'common',
+      locale: 'ar',
+      testTask: null,
+      theme: null,
+      frames: [
+        {
+          nodeId: '1:1',
+          state: 'Won',
+          isDefault: true,
+          screenFile: 'design/export/pages/P/Card__1_1.json',
+          referencePng: null,
+        },
+      ],
+    };
+    await composeAdapter.prepare(project);
+    expect((await composeAdapter.warnings!(project)).join()).toMatch(/without the app's own theme/);
+
+    writeFileSync(
+      join(repo, 'design/render/ProjectTheme.kt'),
+      `package uimachine.render
+import androidx.compose.runtime.Composable
+import com.example.core.BaseTheme
+@Composable
+fun ProjectTheme(content: @Composable () -> Unit) {
+    BaseTheme().apply { colors = AppColors() }.Base_Theme(darkTheme = false) { content() }
+}
+`,
+    );
+    expect(await composeAdapter.warnings!(project)).toEqual([]);
+  });
+
+  it('lists the app colours by value, from Kotlin and XML, skipping builds and tests', async () => {
+    const repo = write(tmp(), {
+      'common/src/main/java/a/theme/Color.kt':
+        'package a.theme\nval Nevada = Color(0xFF6D6E71)\nval Shade: Color = Color(0x806D6E71)\nprivate val Red = Color(0xFFFE000C)\n',
+      'common/src/main/res/values/colors.xml':
+        '<resources><color name="brand_blue">#0045A1</color><color name="hint">#80FFFFFF</color></resources>',
+      'common/build/generated/X.kt': 'val Ghost = Color(0xFF123456)',
+      'common/src/test/java/T.kt': 'val TestOnly = Color(0xFF654321)',
+    });
+    const list = await appColors(repo);
+    expect(list).toEqual([
+      { hex: '#0045A1', name: 'R.color.brand_blue', file: 'common/src/main/res/values/colors.xml' },
+      { hex: '#6D6E71', name: 'Nevada', file: 'common/src/main/java/a/theme/Color.kt' },
+      { hex: '#6D6E71 50%', name: 'Shade', file: 'common/src/main/java/a/theme/Color.kt' },
+      { hex: '#FE000C', name: 'Red', file: 'common/src/main/java/a/theme/Color.kt' },
+      { hex: '#FFFFFF 50%', name: 'R.color.hint', file: 'common/src/main/res/values/colors.xml' },
+    ]);
+  });
+
+  it('tells Claude where the theme is and that library classes import', () => {
+    const text = composeAdapter.agentInstructions({
+      repoDir: '/r',
+      module: 'common',
+      locale: 'ar',
+      testTask: null,
+      theme: null,
+      frames: [],
+    });
+    expect(text).toMatch(/setContent/);
+    expect(text).toMatch(/@Provides|@Binds/);
+    expect(text).toMatch(/compiled librar(y|ies).*import/i);
+    expect(text).toMatch(/not find their files on your disk/);
   });
 
   it('has no locale prefix when the locale is unknown', () => {
@@ -219,6 +290,73 @@ describe('rawToMeasured', () => {
   });
 });
 
+describe('text fit', () => {
+  const node = (nodeId: string, height: number, textHeight?: number) => ({
+    nodeId, x: 0, y: 0, width: 50, height, text: 'Mobilawy',
+    ...(textHeight === undefined ? {} : { textHeight }),
+  });
+  it('flags text taller than its visible box, because its letters can be cut', () => {
+    const raw = { frame: { w: 360, h: 100 }, density: 2.75, nodes: [
+      node('1:1', 18, 30.18), // box pinned to Figma's height: letters cut
+      node('1:2', 20, 20),    // Mode.Tight: fits
+      node('1:3', 20, 20.6),  // rounding: fine
+      node('1:4', 20),        // old harness: nothing to say
+    ] };
+    expect(textFitDeltas(raw)).toEqual([
+      { severity: 'high', nodeId: '1:1', name: 'Mobilawy', field: 'textCut',
+        expected: 'letters fit inside the box', actual: 'text 30.18 tall in a 18 box' },
+    ]);
+  });
+});
+
+describe('app theme', () => {
+  const ACTIVITY = `package com.example.home
+import com.example.lib.ui.BaseTheme
+class HomeActivity : ComponentActivity() {
+    @Inject lateinit var baseTheme: BaseTheme
+    override fun onCreate(b: Bundle?) {
+        setContent {
+            val focus = LocalFocusManager.current
+            baseTheme.Base_Theme(darkTheme = false) { Home() }
+        }
+    }
+}`;
+  const OVERLAY = 'class Overlay { fun show() { view.setContent { TrackingOverlay() } } }';
+
+  it('finds what the Activities wrap their screens in, and the library class it comes from', async () => {
+    const repo = write(tmp(), {
+      'app/src/main/java/com/example/home/HomeActivity.kt': ACTIVITY,
+      'app/src/main/java/com/example/home/Overlay.kt': OVERLAY,
+      'app/build/tmp/Old.kt': 'setContent { OldTheme { } }',
+    });
+    expect(await findAppTheme(repo)).toEqual({
+      call: 'baseTheme.Base_Theme',
+      name: 'Base_Theme',
+      type: 'com.example.lib.ui.BaseTheme',
+      file: 'app/src/main/java/com/example/home/HomeActivity.kt',
+    });
+  });
+
+  it('finds a plain theme composable and returns null when there is none', async () => {
+    const plain = write(tmp(), { 'a/src/main/java/M.kt': 'import x.y.ShopTheme\nsetContent {\n ShopTheme { App() } }' });
+    expect(await findAppTheme(plain)).toEqual({ call: 'ShopTheme', name: 'ShopTheme', type: 'x.y.ShopTheme', file: 'a/src/main/java/M.kt' });
+    expect(await findAppTheme(write(tmp(), { 'a/M.kt': 'setContent { App() }' }))).toBeNull();
+  });
+
+  it('refuses a ProjectTheme that skips the app theme, unless it says why', () => {
+    const theme = { call: 'baseTheme.Base_Theme', name: 'Base_Theme', type: 'com.example.lib.ui.BaseTheme', file: 'A.kt' };
+    const wrap = (body: string) => `fun ProjectTheme(content: @Composable () -> Unit) {\n${body}\n}`;
+    const msg = themeProblem(wrap('MaterialTheme(typography = Typography) { content() }'), theme, 'public class BaseTheme {}');
+    expect(msg).toContain('Base_Theme');
+    expect(msg).toContain('A.kt');
+    expect(msg).toMatch(/compiles/);
+    expect(msg).toContain('public class BaseTheme {}');
+    expect(themeProblem(wrap('BaseTheme().apply { }.Base_Theme(darkTheme = false) { content() }'), theme, null)).toBeNull();
+    expect(themeProblem(wrap('// Base_Theme\nMaterialTheme { content() }'), theme, null)).not.toBeNull();
+    expect(themeProblem('// ui-machine: no app theme: it lives in :app\n' + wrap('content()'), theme, null)).toBeNull();
+  });
+});
+
 describe('build helpers', () => {
   it('picks the newest JDK', () => {
     const jvm = tmp();
@@ -252,7 +390,8 @@ describe('build helpers', () => {
 });
 
 describe('composeBuildRunner', () => {
-  async function setup(gradle: 'ok' | 'compile-error' | 'draw-error') {
+  async function setup(gradle: 'ok' | 'compile-error' | 'draw-error', extra: Record<string, string> = {}) {
+    const mode = { gradle };
     const root = tmp();
     const shared = join(root, 'shared');
     const priv = join(root, 'private');
@@ -261,6 +400,7 @@ describe('composeBuildRunner', () => {
       'design/export/pages/P/Card__1_1.json': JSON.stringify(SCREEN),
       'settings.gradle': "include ':app'",
       'app/build.gradle': '',
+      ...extra,
     });
     await writeRenderFiles({
       repoDir: shared,
@@ -296,9 +436,9 @@ describe('composeBuildRunner', () => {
           return { code: 0, output: '' };
         }
         if (cmd === 'bash') {
-          if (gradle === 'compile-error')
+          if (mode.gradle === 'compile-error')
             return { code: 1, output: 'e: Card.kt:1 Unresolved reference: Foo\nBUILD FAILED' };
-          if (gradle === 'draw-error') {
+          if (mode.gradle === 'draw-error') {
             write(priv, {
               'app/build/test-results/testDebugUnitTest/TEST-uimachine.render.UiRenderTest.xml':
                 '<testcase><failure message="boom">stack</failure></testcase>',
@@ -333,7 +473,7 @@ describe('composeBuildRunner', () => {
         return { code: 0, output: '' };
       },
     });
-    return { runner, calls, priv, out };
+    return { runner, calls, priv, out, mode };
   }
 
   it('builds on a private copy, measures every state and makes the pictures', async () => {
@@ -351,6 +491,24 @@ describe('composeBuildRunner', () => {
     expect(existsSync(join(out, 's1', 'side-by-side.png'))).toBe(true);
     expect(existsSync(join(out, 'verify', 'Card__1_1.expected.json'))).toBe(true);
     expect(existsSync(join(out, 'gradle.log'))).toBe(false); // the log can hold secrets: never shared
+  });
+
+  it("refuses to measure Claude's work until ProjectTheme uses the app's theme, but not the first build", async () => {
+    const activity = { 'app/src/main/java/A.kt': 'import lib.ShopTheme\nsetContent { ShopTheme { App() } }' };
+    const { runner, calls } = await setup('ok', activity);
+    expect(await runner.firstBuild()).toMatchObject({ ok: true });
+    const r = await runner.render();
+    expect(r).toMatchObject({ ok: false, kind: 'draw-failed', log: expect.stringContaining('ShopTheme') });
+    expect(calls.filter((c) => c.startsWith('bash'))).toHaveLength(1); // only the first build drew
+  });
+
+  it('never reports an old drawing error again: each try starts without the last test results', async () => {
+    const { runner, mode } = await setup('draw-error');
+    expect(await runner.render()).toMatchObject({ kind: 'draw-failed' });
+    mode.gradle = 'compile-error';
+    expect(await runner.render()).toMatchObject({ kind: 'build-failed', log: expect.stringContaining('Unresolved') });
+    mode.gradle = 'ok';
+    expect(await runner.render()).toMatchObject({ ok: true });
   });
 
   it('tells a compile error from a drawing error', async () => {

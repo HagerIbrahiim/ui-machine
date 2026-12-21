@@ -6,7 +6,7 @@
 import { spawn } from 'node:child_process';
 import { existsSync, readdirSync } from 'node:fs';
 import { copyFile, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
-import { basename, join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import {
   BUILD_OUT_DIR,
   BUILD_PRIVATE_REPO_DIR,
@@ -19,11 +19,13 @@ import {
 } from '@uim/core';
 import {
   iconSizeDeltas,
+  textFitDeltas,
   rawToMeasured,
   type Expected,
   type RawDump,
   type Screen,
 } from './raw-to-measured.ts';
+import { findAppTheme, themeProblem, type AppTheme } from './app-theme.ts';
 import { RENDER_DIR, type RenderJob } from './render-files.ts';
 
 export interface ComposeBuildOptions {
@@ -149,6 +151,9 @@ export function composeBuildRunner(o: ComposeBuildOptions = {}): BuildRunner {
     }
     const rawDir = join(out, 'raw');
     await rm(rawDir, { recursive: true, force: true });
+    // Last try's results stay in build/ (kept for speed): a failure file from then must never be read as this one.
+    const results = join(repo, ...j.module.split(':'), 'build', 'test-results', testTask);
+    await rm(results, { recursive: true, force: true });
     const r = await exec(
       'bash',
       [
@@ -177,14 +182,7 @@ export function composeBuildRunner(o: ComposeBuildOptions = {}): BuildRunner {
     await writeFile(join(logDir, 'gradle.log'), r.output);
     const drawn = j.states.every((s) => existsSync(join(rawDir, `${s.key}.raw.json`)));
     if (r.code === 0 && drawn) return { ok: true };
-    const xml = join(
-      repo,
-      ...j.module.split(':'),
-      'build',
-      'test-results',
-      testTask,
-      `TEST-${RENDER_TEST}.xml`,
-    );
+    const xml = join(results, `TEST-${RENDER_TEST}.xml`);
     if (existsSync(xml)) {
       const text = await readFile(xml, 'utf8');
       const failure = /<failure[\s\S]{0,3000}/.exec(text)?.[0];
@@ -245,9 +243,9 @@ export function composeBuildRunner(o: ComposeBuildOptions = {}): BuildRunner {
       join(dir, 'side-by-side.png'),
     );
 
-    const icons = iconSizeDeltas(screen, raw);
-    const deltas = [...(report.deltas ?? []), ...icons];
-    const pass = report.verdict === 'pass' && !icons.some((d) => d.severity === 'high');
+    const own = [...iconSizeDeltas(screen, raw), ...textFitDeltas(raw)]; // checks the compare tool does not make
+    const deltas = [...(report.deltas ?? []), ...own];
+    const pass = report.verdict === 'pass' && !own.some((d) => d.severity === 'high');
     return {
       state: s.state,
       nodeId: s.nodeId,
@@ -261,6 +259,10 @@ export function composeBuildRunner(o: ComposeBuildOptions = {}): BuildRunner {
 
   async function render(): Promise<RenderOutcome> {
     await sync();
+    return drawAndMeasure();
+  }
+
+  async function drawAndMeasure(): Promise<RenderOutcome> {
     const j = await job();
     await mkdir(join(out, 'verify'), { recursive: true });
     const g = await gradle(j);
@@ -275,10 +277,40 @@ export function composeBuildRunner(o: ComposeBuildOptions = {}): BuildRunner {
     }
   }
 
+  let theme: AppTheme | null | undefined;
+  let signature: string | null | undefined;
+
+  /** The public API of a library class, read from the jars Gradle downloaded (Claude's box has none). */
+  async function librarySignature(fqn: string): Promise<string | null> {
+    const dirs = [process.env.GRADLE_USER_HOME, process.env.GRADLE_RO_DEP_CACHE].filter((d): d is string => !!d);
+    if (dirs.length === 0) return null;
+    const path = `${fqn.replace(/\./g, '/')}.class`;
+    const found = await exec('timeout', ['120', 'grep', '-rlF', '--include=*.jar', path, ...dirs], { cwd: '/', env: env() });
+    const jar = found.output.split('\n').find((l) => l.endsWith('.jar'));
+    if (!jar) return null;
+    const javap = renderJava ? join(dirname(renderJava), 'javap') : 'javap';
+    const r = await exec(javap, ['-public', '-cp', jar, fqn], { cwd: '/', env: env() });
+    return r.code === 0 ? r.output.split('\n').slice(0, 80).join('\n') : null;
+  }
+
+  /** Claude's renders: first make sure the screen is drawn in the app's own theme. */
+  async function checkedRender(): Promise<RenderOutcome> {
+    await sync();
+    if (theme === undefined) theme = await findAppTheme(repo);
+    if (theme) {
+      const source = await readFile(join(repo, RENDER_DIR, 'ProjectTheme.kt'), 'utf8').catch(() => '');
+      if (themeProblem(source, theme, null)) {
+        if (signature === undefined) signature = theme.type ? await librarySignature(theme.type) : null;
+        return { ok: false, kind: 'draw-failed', log: themeProblem(source, theme, signature)! };
+      }
+    }
+    return drawAndMeasure();
+  }
+
   return {
-    // The whole path (build, draw placeholders, measure) must work before Claude starts.
+    // The whole path (build, draw placeholders, measure) must work before Claude starts, in the plain theme.
     firstBuild: render,
-    render,
+    render: checkedRender,
   };
 }
 

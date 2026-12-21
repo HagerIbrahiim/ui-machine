@@ -1,8 +1,53 @@
 # UI Machine v2: handoff prompt
 
 > **For the user:** open a new Claude Code session in `D:\trianglz\ui-machine` and send:
-> `Read docs/NEXT-VERSION-PROMPT.md and start Step A.`
+> `Read docs/NEXT-VERSION-PROMPT.md, section 0, and start the New screen page.`
 > Everything we agreed on is in this file. You do not need to explain it again.
+
+---
+
+## 0. Where we are now (2026-12-21): start here
+
+Steps A and phases 1–3 are done (`docs/spec.md`, `docs/plan-phase-*.md`; branch `v2/phase-3`, last commit
+`2aebeb5`, never pushed). The user has a session with colleagues in a few days: anyone should be able to log in,
+add their own repo and build a screen end to end. Agreed order:
+
+| # | Work | State |
+|---|---|---|
+| 1 | Accuracy (text heights) | **running in another chat**, see "Accuracy progress" in 4b |
+| 2 | **New screen page**: Figma link + state names + frame ids, **no frame pictures** (pictures = later) | **next, this chat** |
+| 3 | Progress page (steps + live logs) + PR opened on Bitbucket/GitHub | after 2 |
+| 4 | Cloudflare Tunnel so colleagues reach the site from the PC | after 3 |
+| 5 | Rehearsal with a colleague's account and repo | last |
+
+**Two chats work at the same time in this folder.** Accuracy touches only `v2/packages/adapter-compose/**`,
+`v2/packages/core/src/{report,runner,types}.ts` and their tests. The New screen chat must not edit those files, must
+commit only its own files, and must never stash, reset or switch branch. Those accuracy files are uncommitted
+right now (the accuracy chat commits them when the user asks).
+
+**New screen page, what it must do** (spec phase 4, reduced): a signed-in user picks one of their projects and a
+live branch (base), pastes a Figma link, adds one or more frames as `node id = state name` (one marked default),
+a screen name and the module; submit enqueues the same job the CLI enqueues (see the `enqueue` command in
+`v2/apps/cli/src/main.ts`, and the queue in `v2/packages/store`). Only users who can read the repo may submit.
+Show the job id and link to a simple job page (the full progress page is step 3).
+
+**Facts the next chat needs (no secret values here):**
+- Run: `cd v2; docker compose up -d` (db, worker, figma, egress, web on http://localhost:3000). CLI inside the
+  worker: `node --import tsx apps/cli/src/main.ts …` (`--experimental-strip-types` does not work).
+- `v2/.env` (git-ignored) holds `GITHUB_CLIENT_ID`, `GITHUB_APP_SLUG=ui-machine-local`, `BITBUCKET_CLIENT_ID`,
+  `UIM_GRADLE_RO_CACHE`, `TEST_REPO=../repo.git` (local test copy of Mobil Care, `/repos/repo.git` in the worker).
+- Secrets live only in `C:\Users\11\.uim` (GitHub client secret, Bitbucket client secret, GitHub App key). Never
+  open or copy them.
+- GitHub App `UI Machine (local)` is installed on the user's personal account only (the trianglz org needs an
+  owner's approval; the user declined for now). Bitbucket OAuth consumer lives in workspace `hager-uim` and
+  **does** see the user's trianglz repos (Mobil Care), no trianglz admin needed.
+- Test project: `trianglz/mobil_care` (project 5). Test card: Loyalty Main Card, Figma
+  `https://www.figma.com/design/oPROzE1hUlX2u9EtH7WYQI/Mobil-Care`, frames `57339:18059=Blue*`,
+  `57384:12259=Gold`, `57384:12298=Silver`, module `common`.
+- Base branch for Mobil Care jobs: **`ui/compose-upgrade`** once the accuracy chat pushes it (same as
+  `release-18` plus Compose BOM 2026.05.00, needed for `LineHeightStyle.Mode.Tight`). Until then `release-18`.
+- If Docker Desktop will not start: a stuck `%LOCALAPPDATA%\Docker\run` folder; rename it and start Docker.
+- PRs go to `ui/*` branches, never `master`. Ask the user before the first real push or PR on Mobil Care.
 
 ---
 
@@ -158,6 +203,66 @@ Keep this list current. Anything pushed out of v2 goes here, so it is never lost
 | Run jobs inside the team's own CI (Bitbucket Pipelines / GitHub Actions) so CI secrets are used directly | Costs pipeline minutes, memory/time limits, two systems to maintain |
 | Figma REST API as a second design source | Free seats get ~20 Tier-1 reads/month; only worth it with a paid Dev/Full seat |
 | **OPEN POINT, must be done before hand-off: accuracy back to POC level.** v2 runs of the Loyalty card had 6 and 13 medium differences (heights off by 10–20 px); the POC's Reward Redemption Dialog had 6, all 1–2 px. Cause (found 2026-12-20): going generic dropped 3 Mobil Care-specific things: (1) the POC harness drew with the app's real `BaseTheme`; in v2 Claude must fill `ProjectTheme.kt` and failed both runs, thinking compiled-library classes can't be imported, so text line heights were wrong; (2) the hand-written `design-map.md` (Figma value → app name); (3) project rules (Material 2 only, RTL, the gap rule). Fix: tell Claude where to find the theme (the Activity's `setContent`) and that library classes import fine; flag the PR loudly when `ProjectTheme` is still plain; allow `theme` in `.ui-machine/config.yaml`; build the colour map automatically from the project's theme files; then rerun the same card and compare numbers. Also: results vary run to run, so consider "best of N" or a stricter retry rule | User's decision (2026-12-20): leave it to the end, since it is mostly prompt and rules, not architecture |
+
+### Accuracy progress (2026-12-21)
+
+Cause confirmed: Claude's box has no compiled libraries (they download only in the build box, which holds the
+secrets), so Claude searched for `core_compose`, did not find it, and never tried to import `BaseTheme`.
+Changed in `adapter-compose` (generic, nothing project-specific): step-by-step theme rule (`setContent` → DI
+module → build the same object; "you will not see library files, write the import and let the build check");
+`design/render/app-colors.md`, every colour the repo names, by value; a `> [!WARNING]` at the top of the PR when
+`ProjectTheme.kt` is still plain (new optional `Adapter.warnings`).
+
+Same Loyalty card, same frames, local test copy only:
+
+| Job | Theme | High | Medium | Height / y errors |
+|---|---|---|---|---|
+| `zla6vm` (before) | plain | 0 | 13 | 5 |
+| `czm04m` | hand-made MaterialTheme | 0 | 6 | 0 |
+| `hm8ywj` | **real `BaseTheme`, set up like the Hilt module** | 0 | 12 | 0 |
+
+**But the pictures of `hm8ywj` show clipped letters** ("Mobilawy", "2365"): Claude pinned text boxes to Figma's
+height, so the boxes measure right while the letters are cut. The measure checks boxes, not letters.
+
+**Line-height test (2026-12-21, build box, no secrets):** one 16sp text in Mobil Care's `english_regular`, five
+ways. Every box is 30.2 dp tall: no lineHeight, lineHeight 20, +Trim.Both, +Trim.None, +Proportional. Letters are
+15.6 dp and sit inside. So with Compose BOM 2025.06.01 `lineHeight` cannot make a line shorter than the font's
+own height (the app's fonts are 1.9× their size: `hhea` ascent+descent). POC round 2 saw the same on a real phone;
+POC round 1 fixed it only by raising Compose for `LineHeightStyle.Mode.Tight`. Fixing it in the app (newer
+Compose, or font files) is the Mobil Care team's call. For the machine: add a check that letters stay inside
+their box (else high), and tell Claude that a height helper must centre the letters, never cut them.
+
+**Same test with Compose BOM 2026.05.00 + `Mode.Tight` + `Trim.Both`: the box is 20.0** (letters 15.6, inside).
+So the user approved and we pushed **`ui/compose-upgrade`** to Bitbucket `trianglz/mobil_care` (`27448a5`, from real
+`release-18` `9583c63`, one line: `compose_bom_version` 2025.06.01 → 2026.05.00; whole app compiles, 12 modules,
+0 errors, 141 warnings, 99 of them deprecations). Also copied into the local `repo.git`.
+Machine changes: harness writes `textHeight` (full laid-out text height); `textFitDeltas` makes "textCut" a
+**high** difference when it is >1 dp taller than its visible box; the text rule now says `lineHeight` +
+`LineHeightStyle(Center, Trim.Both, Mode.Tight)`, never force a text's height.
+
+Run `aede91` (base `ui/compose-upgrade`): **0 high, 5 medium per state, no cut letters, heights right**, Claude
+used `Mode.Tight` (and `Mode.Fixed` where Figma's line is taller than the font). **But it fell back to
+`MaterialTheme` again** ("BaseTheme lives in a library I can't read"), so the font in the picture is the fallback,
+not the app's. Claude follows the theme rule in some runs (`hm8ywj`) and not in others. **Open:** make the theme
+deterministic, e.g. the render step refuses a `ProjectTheme` that does not use what the Activities pass to
+`setContent`, with a message that library classes compile. Also not measured: corner radius (the banner's
+rounded top corners came out square).
+
+**Theme made strict (2026-12-21):** `src/app-theme.ts` finds what the Activities pass to `setContent { … }`
+(any repo; for Mobil Care it finds `baseTheme.Base_Theme`, type `…core_compose…BaseTheme`). Claude's renders
+(not the first build) refuse to measure until `ProjectTheme.kt` uses it, and the refusal shows the class's public
+API read with `javap` from the Gradle cache. Escape: the line `// ui-machine: no app theme: <why>` (PR warning).
+Also fixed a machine bug: an old `build/test-results` XML was read as the new failure, so Claude got the same
+stale error on every try (run `12ef30` stopped after 8 renders). Results are now deleted before each draw.
+
+**Run `f82b11` (base `ui/compose-upgrade`): the best so far.** Real `BaseTheme` built like `MobilCareModule`,
+the app's font, `Mode.Tight`, rounded top corners, no cut letters; **0 high, 5 medium per state** (text widths
+from Figma's missing EMprint font). Pictures in the side-session notes folder, `screens/s1..s3-f82b11.png`.
+
+The height problem is gone. All medium differences left are text widths and x shifts of 1–4 px from Figma's
+missing EMprint font. Still open: (1) Claude says the Robolectric render ignores `lineHeight`, so it fixes text
+heights by hand; check this in the harness, it may be the real root of the old height errors; (2) results vary
+run to run (6 vs 12); consider "best of N".
 
 ## 4c. Decided in Step A (2026-12-20)
 

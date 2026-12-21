@@ -1,6 +1,7 @@
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { ProjectInfo } from '@uim/core';
+import { appColors, appColorsMarkdown } from './app-colors.ts';
 import { readFrameSize } from './frame.ts';
 
 /** What the build box needs to draw and measure every state. Written to design/render/job.json. */
@@ -92,6 +93,7 @@ export async function writeRenderFiles(project: ProjectInfo): Promise<RenderJob>
   await writeFile(join(dir, 'job.json'), JSON.stringify(job, null, 2));
   await writeFile(join(dir, 'UiRenderTest.kt'), renderTestSource(job));
   await writeFile(join(dir, 'ProjectTheme.kt'), PROJECT_THEME_SOURCE);
+  await writeFile(join(dir, 'app-colors.md'), appColorsMarkdown(await appColors(project.repoDir)));
   await writeFile(
     join(project.repoDir, 'design', 'target.json'),
     JSON.stringify({ profile: 'android-compose', detectedFrom: 'UI Machine compose adapter' }),

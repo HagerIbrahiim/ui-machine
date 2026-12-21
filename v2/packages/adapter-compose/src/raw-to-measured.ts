@@ -22,6 +22,8 @@ interface RawNode {
     color: string | null;
   };
   textBox?: { x: number; w: number };
+  /** Full height of the laid-out text, before any parent cuts it. */
+  textHeight?: number;
 }
 
 export interface RawDump {
@@ -300,4 +302,21 @@ export function iconSizeDeltas(
   };
   screen.nodes.forEach(walk);
   return out;
+}
+
+/**
+ * Text whose own height is bigger than its visible box: the box was forced to a height the font does not
+ * fit in, so letters can be cut. The box then measures right while the screen looks wrong.
+ */
+export function textFitDeltas(raw: RawDump): ReturnType<typeof iconSizeDeltas> {
+  return raw.nodes
+    .filter((n) => n.textHeight !== undefined && n.textHeight > n.height + 1)
+    .map((n) => ({
+      severity: 'high' as const,
+      nodeId: n.nodeId,
+      name: n.text,
+      field: 'textCut',
+      expected: 'letters fit inside the box',
+      actual: `text ${r2(n.textHeight!)} tall in a ${r2(n.height)} box`,
+    }));
 }

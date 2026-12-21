@@ -191,6 +191,8 @@ export async function runJob(req: JobRequest, deps: RunnerDeps): Promise<JobResu
     }
     states = final.states;
     log.info(renderSummary(states, 'out'));
+    const warnings = (await adapter.warnings?.(project)) ?? [];
+    for (const w of warnings) log.step(`WARNING: ${w}`);
 
     // 7. Nothing forbidden, then branch, pictures and PR.
     const bad = forbiddenChanges(changed, forbidden);
@@ -240,6 +242,7 @@ export async function runJob(req: JobRequest, deps: RunnerDeps): Promise<JobResu
         claudeMessage: decisions,
         minutes: minutes(),
         costUsd,
+        warnings,
       }),
     });
     log.step(`pull request ready: ${pr.url}`);

@@ -117,6 +117,8 @@ export interface Adapter {
   readonly scratchPaths: readonly string[];
   /** True when a failed build looks like a refused download of private libraries. */
   looksLikeMissingSecrets(buildLog: string): boolean;
+  /** Checks after Claude's work that the PR must show at the top (e.g. the app's theme was not used). */
+  warnings?(project: ProjectInfo): Promise<string[]>;
 }
 
 // ---------------------------------------------------------------- job boxes

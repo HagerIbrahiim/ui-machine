@@ -162,4 +162,20 @@ describe('pullRequestBody', () => {
     expect(body).not.toContain('| low |');
     expect(body).toContain('Claude usage: about $1.02 at API prices');
   });
+
+  it('puts machine warnings above everything else', () => {
+    const body = pullRequestBody({
+      screenName: 'Card',
+      figmaUrl: 'https://figma.com/design/K/x',
+      result: 'built',
+      minutes: 1,
+      costUsd: null,
+      claudeMessage: '',
+      pictureUrl: (p) => p,
+      states: [],
+      warnings: ['Drawn without the app theme.'],
+    });
+    expect(body.split('\n')[0]).toBe('> [!WARNING]');
+    expect(body.split('\n')[1]).toBe('> Drawn without the app theme.');
+  });
 });

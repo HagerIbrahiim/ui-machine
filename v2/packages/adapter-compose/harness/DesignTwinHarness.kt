@@ -171,6 +171,8 @@ abstract class DesignTwinHarness {
             val shift = (layout.multiParagraph.width - layout.size.width).coerceAtLeast(0f)
             val inkStart = (lineLeft - shift).coerceAtLeast(0f)
             json.put("textBox", JSONObject().put("x", dp(b.left - origin.left + inkStart)).put("w", dp(lineRight - lineLeft)))
+            // The text's own full height. Bigger than the visible box = the box was forced shorter and letters can be cut.
+            json.put("textHeight", dp(layout.multiParagraph.height))
         }
         return json
     }

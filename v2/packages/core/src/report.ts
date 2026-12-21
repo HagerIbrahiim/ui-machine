@@ -10,6 +10,8 @@ export interface ReportInput {
   claudeMessage: string;
   minutes: number;
   costUsd: number | null;
+  /** Machine checks the reader must see first, e.g. the screen was drawn without the app's theme. */
+  warnings?: string[];
 }
 
 function overall(states: StateMeasure[]): string {
@@ -21,6 +23,7 @@ function overall(states: StateMeasure[]): string {
 /** The pull request description: pictures and the script's own measurements, not Claude's word. */
 export function pullRequestBody(r: ReportInput): string {
   const lines: string[] = [
+    ...(r.warnings ?? []).flatMap((w) => ['> [!WARNING]', `> ${w}`, '']),
     `**Result:** ${r.result} (${overall(r.states)})`,
     '',
     `- Figma: ${r.figmaUrl}`,
