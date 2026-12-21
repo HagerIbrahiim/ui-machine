@@ -18,6 +18,7 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
             </Link>
             {user && (
               <nav className="flex items-center gap-4 text-sm">
+                <Link href="/screens/new">New screen</Link>
                 <Link href="/projects/add">Add project</Link>
                 <Link href="/accounts">Accounts</Link>
                 <span className="text-slate-500">{user.name}</span>

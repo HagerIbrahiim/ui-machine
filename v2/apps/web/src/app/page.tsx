@@ -47,19 +47,28 @@ export default async function Home() {
           </ul>
         )}
       </Card>
-      <Card title="My screens">
+      <Card
+        title="My screens"
+        action={
+          projects.length > 0 && (
+            <Link href="/screens/new" className={button}>
+              New screen
+            </Link>
+          )
+        }
+      >
         {screens.length === 0 ? (
           <p className="text-sm text-slate-600">
-            No screens yet. The &ldquo;New screen&rdquo; form comes in the next phase.
+            No screens yet. Press &ldquo;New screen&rdquo; to build one from a Figma design.
           </p>
         ) : (
           <ul className="divide-y divide-slate-100 text-sm">
             {screens.map((s) => (
               <li key={s.id} className="flex items-center justify-between py-2">
-                <span>
+                <Link href={`/screens/${s.id}`} className="hover:underline">
                   <span className="font-medium">{s.screenName}</span>{' '}
                   <span className="text-slate-500">in {s.repo}</span>
-                </span>
+                </Link>
                 <span className={statusColour[s.status] ?? ''}>
                   {s.status === 'running' && s.step ? s.step : s.status}
                 </span>

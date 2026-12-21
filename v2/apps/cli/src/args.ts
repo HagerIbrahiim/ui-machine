@@ -51,7 +51,5 @@ export function parseRunArgs(argv: string[], id: string): JobRequest {
   };
 }
 
-export function newJobId(now = new Date()): string {
-  const stamp = now.toISOString().replace(/[-:T]/g, '').slice(0, 14);
-  return `${stamp.slice(0, 8)}-${stamp.slice(8)}-${Math.random().toString(36).slice(2, 8)}`;
-}
+/** Kept here so the CLI's imports stay the same; the id is made in the store, shared with the website. */
+export { newJobId } from '@uim/store';

@@ -1,3 +1,4 @@
+import { randomBytes } from 'node:crypto';
 import type { JobRequest, JobResult } from '@uim/core';
 import type { Sql } from './db.ts';
 
@@ -42,14 +43,21 @@ export function lockKeyFor(provider: string, req: JobRequest): string {
     : `job:${req.id}`;
 }
 
+/** A readable, sortable job id: `20261220-140509-a1b2c3`. */
+export function newJobId(now = new Date()): string {
+  const stamp = now.toISOString().replace(/[-:T]/g, '').slice(0, 14);
+  return `${stamp.slice(0, 8)}-${stamp.slice(8)}-${randomBytes(3).toString('hex')}`;
+}
+
 export async function enqueue(
   sql: Sql,
-  job: { projectId: number; provider: string; request: JobRequest },
+  job: { projectId: number; provider: string; request: JobRequest; userId?: number },
 ): Promise<void> {
   const r = job.request;
   await sql`
-    INSERT INTO jobs (id, project_id, requester, lock_key, request, status)
-    VALUES (${r.id}, ${job.projectId}, ${r.requester}, ${lockKeyFor(job.provider, r)}, ${sql.json(r as never)}, 'queued')`;
+    INSERT INTO jobs (id, project_id, requester, lock_key, request, status, user_id)
+    VALUES (${r.id}, ${job.projectId}, ${r.requester}, ${lockKeyFor(job.provider, r)}, ${sql.json(r as never)}, 'queued',
+            ${job.userId ?? null})`;
   await sql.notify(CHANNEL.jobs, r.id);
 }
 

@@ -127,13 +127,33 @@ export class Access {
     return { ...r, provider: r.provider as ProviderId, permission };
   }
 
-  /** Repo admins only, asked from the provider again (not cached), at the moment of the change. */
-  async requireAdmin(userId: number, projectId: number): Promise<ProjectView> {
+  /** The project with the permission asked from the provider again (not cached), at the moment of a change. */
+  private async fresh(userId: number, projectId: number): Promise<ProjectView> {
     const p = await this.project(userId, projectId);
     this.cache.delete(`perm:${userId}:${p.provider}:${p.repo}`);
     const now = await this.permission(userId, p.provider, p.repo);
-    if (now !== 'admin') throw new NotAllowed(`Only admins of ${p.repo} can change its build values.`);
+    if (!now) throw new NotAllowed('Project not found.');
     return { ...p, permission: now };
+  }
+
+  /** Repo admins only, checked fresh. */
+  async requireAdmin(userId: number, projectId: number): Promise<ProjectView> {
+    const p = await this.fresh(userId, projectId);
+    if (p.permission !== 'admin') throw new NotAllowed(`Only admins of ${p.repo} can change its build values.`);
+    return p;
+  }
+
+  /** Anyone who can read the repo now, checked fresh (used before a job is queued). */
+  async requireReader(userId: number, projectId: number): Promise<ProjectView> {
+    return this.fresh(userId, projectId);
+  }
+
+  /** True when `branch` exists on the repo right now (asked live, not cached). */
+  async branchExists(userId: number, projectId: number, branch: string): Promise<boolean> {
+    const p = await this.project(userId, projectId);
+    const token = await this.token(userId, p.provider);
+    const found = await this.provider(p.provider).branches(token!, p.repo, branch);
+    return found.includes(branch);
   }
 
   async branches(userId: number, projectId: number, query?: string): Promise<string[]> {
