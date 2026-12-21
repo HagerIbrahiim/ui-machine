@@ -16,7 +16,9 @@ export default async function NewScreen({ searchParams }: { searchParams: Promis
   if (projects.length === 0) {
     return (
       <Card title="New screen">
-        <p className="mb-3 text-sm text-slate-600">Add the project first: the screen&rsquo;s code goes there.</p>
+        <p className="mb-3 text-sm text-slate-600">
+          Add the project first: the screen&rsquo;s code goes there.
+        </p>
         <Link href="/projects/add" className={button}>
           Add project
         </Link>

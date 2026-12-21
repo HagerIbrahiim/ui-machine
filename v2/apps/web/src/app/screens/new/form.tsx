@@ -3,6 +3,7 @@
 import { useActionState, useState } from 'react';
 import { createScreen, type NewScreenState } from '@/lib/actions';
 import { ErrorNote, button, input } from '@/lib/ui';
+import { BranchPicker } from './branch-picker';
 
 interface Row {
   key: number;
@@ -18,13 +19,7 @@ const hint = 'mt-1 text-xs text-slate-500';
  * Every field is controlled: React resets an uncontrolled form after its action runs, and a refused form must
  * keep what the user typed. The server checks everything again; the checks here only save a round trip.
  */
-export function NewScreenForm({
-  projectId,
-  branches,
-}: {
-  projectId: number;
-  branches: string[];
-}) {
+export function NewScreenForm({ projectId, branches }: { projectId: number; branches: string[] }) {
   const [state, action, pending] = useActionState<NewScreenState, FormData>(createScreen, {});
   const [base, setBase] = useState('');
   const [figmaUrl, setFigmaUrl] = useState('');
@@ -58,23 +53,11 @@ export function NewScreenForm({
         <label htmlFor="base" className={label}>
           Base branch
         </label>
-        <input
-          id="base"
-          name="base"
-          list="branches"
-          value={base}
-          onChange={(e) => setBase(e.target.value)}
-          placeholder="Type to search, e.g. release-18"
-          className={`${input} w-full font-mono`}
-          autoComplete="off"
-          required
-        />
-        <datalist id="branches">
-          {branches.map((b) => (
-            <option key={b} value={b} />
-          ))}
-        </datalist>
-        <p className={hint}>The screen&rsquo;s code goes on a new branch made from this one, and the pull request goes back into it.</p>
+        <BranchPicker branches={branches} value={base} onChange={setBase} />
+        <p className={hint}>
+          The screen&rsquo;s code goes on a new branch made from this one, and the pull request goes back into
+          it.
+        </p>
       </div>
 
       <div>
@@ -140,7 +123,11 @@ export function NewScreenForm({
           ))}
         </div>
         {rows.length < MAX_FRAMES && (
-          <button type="button" onClick={add} className="mt-2 text-sm font-medium text-blue-700 hover:underline">
+          <button
+            type="button"
+            onClick={add}
+            className="mt-2 text-sm font-medium text-blue-700 hover:underline"
+          >
             + Add a state
           </button>
         )}
