@@ -7,6 +7,7 @@ import { changedPaths, cloneBranch, excludeLocally, git, pushFilesToBranch } fro
 import type { Logger } from './logger.ts';
 import { buildPrompt } from './prompt.ts';
 import { pullRequestBody, renderSummary } from './report.ts';
+import { restoreScratch, snapshotScratch } from './scratch.ts';
 import type {
   Adapter,
   ClaudeAuth,
@@ -129,6 +130,8 @@ export async function runJob(req: JobRequest, deps: RunnerDeps): Promise<JobResu
       }),
     };
     await adapter.prepare(project);
+    // The design data and measuring files as the machine wrote them, kept where Claude cannot reach.
+    const scratch = await snapshotScratch(repoDir, adapter.scratchPaths);
 
     // 4. The project must build before any change.
     boxes = await deps.sandbox.start({
@@ -182,8 +185,21 @@ export async function runJob(req: JobRequest, deps: RunnerDeps): Promise<JobResu
     const changed = await changedPaths(repoDir, baseSha);
     if (changed.length === 0) throw new StopError(`Claude changed nothing (exit code ${agent.exitCode}).`);
 
-    // 6. Measured again, without Claude.
+    // 6. Measured again, without Claude, on the design data and measuring files the machine wrote.
     step('checking the result again without Claude');
+    const restored = await restoreScratch(
+      repoDir,
+      adapter.scratchPaths,
+      scratch,
+      adapter.agentEditable,
+      adapter.checkAgentEdit?.bind(adapter),
+    );
+    if (restored.refused) throw new StopError(restored.refused);
+    if (restored.putBack.length > 0) {
+      log.step(
+        `WARNING: Claude changed the machine's measuring files; they were put back before the check: ${restored.putBack.join(', ')}`,
+      );
+    }
     const final = await boxes.render();
     if (!final.ok) {
       log.info(final.log);

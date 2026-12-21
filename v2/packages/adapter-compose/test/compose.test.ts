@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import sharp from 'sharp';
 import { describe, expect, it } from 'vitest';
 import {
+  checkRenderTestEdit,
   composeAdapter,
   listGradleModules,
   renderTestSource,
@@ -522,5 +523,50 @@ describe('composeBuildRunner', () => {
       kind: 'draw-failed',
       log: expect.stringContaining('boom'),
     });
+  });
+});
+
+describe('UiRenderTest edits', () => {
+  const before = renderTestSource({
+    module: 'common',
+    testTask: null,
+    locale: 'ar',
+    states: [
+      { key: 's1', state: 'Won', nodeId: '1:2', screenFile: 'a.json', referencePng: null, width: 360, height: 640, statusBar: 0 },
+      { key: 's2', state: 'Lost', nodeId: '1:3', screenFile: 'b.json', referencePng: null, width: 360, height: 640, statusBar: 0 },
+    ],
+  });
+  const callSample = (src: string) =>
+    src.replace(/^\s*androidx\.compose\.foundation\.text\.BasicText\(.*CALL (s\d).*$/gm, (_l, k: string) => {
+      const name = k === 's1' ? 'Won' : 'Lost';
+      return `        ProjectTheme {\n            CardSample(state = "${name}")\n        } // CALL ${k}`;
+    });
+  const withImport = (src: string) =>
+    src.replace('import org.junit.Test', 'import org.junit.Test\nimport com.app.ui.CardSample');
+
+  it('allows the CALL lines (even over several lines) and imports', () => {
+    expect(checkRenderTestEdit(before, withImport(callSample(before)))).toBeNull();
+  });
+
+  it('refuses a change to the frame size, the device or the test list', () => {
+    const ok = withImport(callSample(before));
+    expect(checkRenderTestEdit(before, ok.replace('frameW = 360', 'frameW = 400'))).toMatch(/only the lines marked CALL/);
+    expect(checkRenderTestEdit(before, ok.replace('440dpi', '320dpi'))).toMatch(/only the lines marked CALL/);
+    expect(checkRenderTestEdit(before, ok.replace(/@Test\s+@Config[^\n]*\n\s*fun s2[\s\S]*?\n {4}}\n/, ''))).toMatch(
+      /only the lines marked CALL/,
+    );
+  });
+
+  it('refuses test set-up added inside a test body', () => {
+    const sneaky = callSample(before).replace(
+      'CardSample(state = "Lost")',
+      'CardSample(state = "Lost")\n        }\n    }\n    @org.junit.Before fun cheat() {\n        run {',
+    );
+    expect(checkRenderTestEdit(before, sneaky)).toMatch(/set-up, rules or classes/);
+  });
+
+  it('the adapter keeps only these two files', () => {
+    expect(composeAdapter.agentEditable).toEqual(['design/render/ProjectTheme.kt', 'design/render/UiRenderTest.kt']);
+    expect(composeAdapter.checkAgentEdit?.('design/render/ProjectTheme.kt', 'a', 'b')).toBeNull();
   });
 });

@@ -1,0 +1,3 @@
+# Files that run inside Linux containers keep LF line ends, even on a Windows checkout.
+*.sh text eol=lf
+v2/images/** text eol=lf

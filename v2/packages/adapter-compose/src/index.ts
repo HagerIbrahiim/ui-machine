@@ -2,10 +2,17 @@ import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { AGENT_OUT_DIR, type Adapter, type ProjectInfo } from '@uim/core';
 import { listGradleModules, usesCompose } from './gradle.ts';
-import { RENDER_DIR, writeRenderFiles } from './render-files.ts';
+import { RENDER_DIR, checkRenderTestEdit, writeRenderFiles } from './render-files.ts';
 import { NO_THEME_MARK } from './app-theme.ts';
 
-export { RENDER_DIR, renderTestSource, writeRenderFiles, type RenderJob } from './render-files.ts';
+export {
+  RENDER_DIR,
+  checkRenderTestEdit,
+  renderTestSkeleton,
+  renderTestSource,
+  writeRenderFiles,
+  type RenderJob,
+} from './render-files.ts';
 export { listGradleModules, usesCompose } from './gradle.ts';
 export { appColors, appColorsMarkdown, type AppColor } from './app-colors.ts';
 
@@ -32,6 +39,10 @@ export const composeAdapter: Adapter = {
     '**/AndroidManifest.xml',
   ],
   scratchPaths: ['/design/', '/local.properties'],
+  // Everything else in design/ (the Figma data, job.json, app-colors.md) is put back before the final check.
+  agentEditable: [`${RENDER_DIR}/ProjectTheme.kt`, `${RENDER_DIR}/UiRenderTest.kt`],
+  checkAgentEdit: (path, before, after) =>
+    path.endsWith('/UiRenderTest.kt') ? checkRenderTestEdit(before, after) : null,
 
   detect: usesCompose,
   listModules: listGradleModules,

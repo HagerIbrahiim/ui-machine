@@ -100,3 +100,27 @@ export async function writeRenderFiles(project: ProjectInfo): Promise<RenderJob>
   );
   return job;
 }
+
+/** What Claude must not change in UiRenderTest.kt: everything except the imports and each test's body. */
+export function renderTestSkeleton(source: string): string {
+  const code = source
+    .replace(/\r/g, '')
+    .split('\n')
+    .filter((l) => !/^\s*import\s/.test(l))
+    .join('\n');
+  const [head = '', ...tests] = code.split('@Test');
+  const kept = tests.map((t) => /^[\s\S]*?renderUi\([^)]*\)\s*\{/.exec(t)?.[0] ?? t);
+  return [head, ...kept].join('@Test').replace(/\s+/g, ' ').trim();
+}
+
+/** Test set-up, rules and new classes would change how the screen is drawn or measured. */
+const RISKY = /@(?:[A-Za-z_][\w.]*\.)?(Before|After|BeforeClass|AfterClass|Rule|ClassRule|Config|GraphicsMode|RunWith|Test)\b|\boverride\b|\b(class|object|interface)\s|\binit\s*\{/g;
+
+/** Why Claude's edit to UiRenderTest.kt is not allowed, or null. Claude may change only the CALL lines and imports. */
+export function checkRenderTestEdit(before: string, after: string): string | null {
+  if (renderTestSkeleton(before) !== renderTestSkeleton(after))
+    return 'only the lines marked CALL (and imports) may change';
+  const count = (s: string) => (s.match(RISKY) ?? []).length;
+  if (count(after) > count(before)) return 'it adds test set-up, rules or classes';
+  return null;
+}

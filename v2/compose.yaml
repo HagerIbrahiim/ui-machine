@@ -1,4 +1,6 @@
 # UI Machine v2, phase 3: website and login, plus the database, queue and worker of phase 2.
+# First time on a new PC: run setup.ps1 (it writes .env and the private files). See README-setup.md.
+# UIM_NAME (default uim) prefixes every container and volume, so a second copy can run on the same PC.
 # Build the images:   docker compose --profile images build
 # Start everything:   docker compose up -d
 # Use it:             docker compose run --rm cli enqueue --repo /repos/repo.git --figma "<link>" --frame 1:2=Won* --name "Card"
@@ -20,7 +22,7 @@ services:
   egress:
     build: { context: .., dockerfile: v2/images/egress/Dockerfile }
     image: uim-egress
-    container_name: uim-egress
+    container_name: ${UIM_NAME:-uim}-egress
     restart: unless-stopped
 
   # Jobs, queue, encrypted project values, logs. Not published to the host: only the machine reaches it.
@@ -41,7 +43,7 @@ services:
   worker:
     build: { context: .., dockerfile: v2/images/worker/Dockerfile }
     image: uim-worker
-    container_name: uim-worker
+    container_name: ${UIM_NAME:-uim}-worker
     entrypoint: ['node', '--import', 'tsx', 'apps/worker/src/main.ts']
     init: true
     # Time to stop running jobs and put them back in the queue.
@@ -53,11 +55,12 @@ services:
       UIM_SECRETS_KEY_FILE: /run/secrets/secrets-key
       UIM_CLAUDE_TOKEN_FILE: /run/secrets/claude-token
       UIM_JOBS_ROOT: /jobs
-      UIM_JOBS_VOLUME: uim-jobs
-      UIM_GRADLE_VOLUME_PREFIX: uim-gradle-w
+      UIM_JOBS_VOLUME: ${UIM_NAME:-uim}-jobs
+      UIM_GRADLE_VOLUME_PREFIX: ${UIM_NAME:-uim}-gradle-w
+      UIM_EGRESS_CONTAINER: ${UIM_NAME:-uim}-egress
       UIM_GRADLE_RO_CACHE: '${GRADLE_CACHE:-}'
       UIM_FIGMA_BOX_URL: http://figma:7080
-      UIM_SELF_CONTAINER: uim-worker
+      UIM_SELF_CONTAINER: ${UIM_NAME:-uim}-worker
       UIM_SLOTS: '${UIM_SLOTS:-2}'
       UIM_MIN_FREE_GB: '${UIM_MIN_FREE_GB:-20}'
       UIM_JOB_MINUTES: '${UIM_JOB_MINUTES:-90}'
@@ -72,7 +75,8 @@ services:
     volumes: &machine-volumes
       - /var/run/docker.sock:/var/run/docker.sock
       - uim-jobs:/jobs
-      - '${TEST_REPO:?set TEST_REPO in v2/.env}:/repos/repo.git'
+      # Only for local test projects (the command line). Unset: an empty volume.
+      - '${TEST_REPO:-test-repo}:/repos/repo.git'
       - '${UIM_HOME:?set UIM_HOME in v2/.env}:/host-disk:ro'
     restart: unless-stopped
 
@@ -132,6 +136,8 @@ secrets:
   bitbucket-client-secret: { file: '${UIM_HOME}/bitbucket-client-secret' }
 
 volumes:
-  figma-login: { external: true, name: figma-docker-test-login2 }
-  uim-db: { name: uim-db }
-  uim-jobs: { name: uim-jobs }
+  # The Figma login. Kept across restarts and rebuilds; deleting it means signing in again.
+  figma-login: { name: '${UIM_FIGMA_LOGIN_VOLUME:-${UIM_NAME:-uim}-figma-login}' }
+  uim-db: { name: '${UIM_NAME:-uim}-db' }
+  uim-jobs: { name: '${UIM_NAME:-uim}-jobs' }
+  test-repo: { name: '${UIM_NAME:-uim}-test-repo' }

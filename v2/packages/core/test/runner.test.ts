@@ -35,6 +35,9 @@ function setup(
     files?: Record<string, string>;
     agent?: (repoDir: string) => Partial<AgentResult>;
     firstBuild?: RenderOutcome;
+    adapter?: Parameters<typeof fakeAdapter>[0];
+    /** Called when the final check draws, to see the files it measures. */
+    onRender?: (repoDir: string) => void;
   } = {},
 ): Harness {
   const remote = makeRemote(opts.files ?? { 'fake-stack': '', 'common/A.txt': 'a', 'feature/B.txt': 'b' });
@@ -47,7 +50,7 @@ function setup(
 
   const deps: RunnerDeps = {
     jobsRoot,
-    adapters: [fakeAdapter()],
+    adapters: [fakeAdapter(opts.adapter)],
     log: new MaskedLogger(masker, (kind, line) => logs.push(`${kind}: ${line}`)),
     secrets: {
       forProject: async () => ({
@@ -82,6 +85,7 @@ function setup(
         const boxes: JobBoxes = {
           firstBuild: async () => opts.firstBuild ?? { ok: true, states: [], log: 'ok' },
           render: async () => {
+            opts.onRender?.(project.repoDir);
             const states = project.frames.map((f) => {
               mkdirSync(join(outDir, f.state), { recursive: true });
               writeFileSync(join(outDir, f.state, 'side-by-side.png'), 'png');
@@ -129,6 +133,71 @@ function request(over: Partial<JobRequest> = {}): JobRequest {
 }
 
 describe('runJob', () => {
+  it('puts back the measuring files Claude changed before the final check', async () => {
+    const seen: Record<string, string | boolean> = {};
+    const h = setup({
+      agent: (repo) => {
+        writeFileSync(join(repo, 'common', 'Screen.txt'), 'screen');
+        // Through Bash, Claude could change the design data and the measuring files.
+        writeFileSync(join(repo, 'design', 'export', '1_2.json'), '{"faked":true}');
+        writeFileSync(join(repo, 'design', 'render', 'states.txt'), 'all good');
+        writeFileSync(join(repo, 'design', 'render', 'Extra.kt'), 'override the measuring');
+        return {};
+      },
+      onRender: (repo) => {
+        seen.export = readFileSync(join(repo, 'design', 'export', '1_2.json'), 'utf8');
+        seen.states = readFileSync(join(repo, 'design', 'render', 'states.txt'), 'utf8');
+        seen.extra = existsSync(join(repo, 'design', 'render', 'Extra.kt'));
+      },
+    });
+    const result = await runJob(request(), h.deps);
+
+    expect(result.status).toBe('done');
+    expect(seen).toEqual({ export: '{}', states: 'Won\nLost', extra: false });
+    expect(h.logs.join('\n')).toMatch(/WARNING: Claude changed the machine's measuring files.*design\/export\/1_2\.json/);
+  });
+
+  it("keeps Claude's edits to the files it is told to edit", async () => {
+    let theme = '';
+    const h = setup({
+      adapter: { agentEditable: ['design/render/theme.txt'] },
+      agent: (repo) => {
+        writeFileSync(join(repo, 'common', 'Screen.txt'), 'screen');
+        writeFileSync(join(repo, 'design', 'render', 'theme.txt'), 'the app theme');
+        return {};
+      },
+      onRender: (repo) => {
+        theme = readFileSync(join(repo, 'design', 'render', 'theme.txt'), 'utf8');
+      },
+    });
+    const result = await runJob(request(), h.deps);
+
+    expect(result.status).toBe('done');
+    expect(theme).toBe('the app theme');
+    expect(h.logs.join('\n')).not.toContain('measuring files');
+  });
+
+  it('stops when an editable measuring file was changed beyond what is allowed', async () => {
+    const h = setup({
+      adapter: {
+        agentEditable: ['design/render/states.txt'],
+        checkAgentEdit: (_path, before, after) => (after.startsWith(before) ? null : 'only lines may be added'),
+      },
+      agent: (repo) => {
+        writeFileSync(join(repo, 'common', 'Screen.txt'), 'screen');
+        writeFileSync(join(repo, 'design', 'render', 'states.txt'), 'rewritten');
+        return {};
+      },
+    });
+    const result = await runJob(request(), h.deps);
+
+    expect(result).toMatchObject({ status: 'stopped' });
+    expect(result.reason).toBe(
+      'Claude changed the measuring file design/render/states.txt in a way that is not allowed: only lines may be added.',
+    );
+    expect(h.prs).toHaveLength(0);
+  });
+
   it('builds, pushes a new branch, the pictures, and opens a PR', async () => {
     const h = setup();
     const result = await runJob(request(), h.deps);

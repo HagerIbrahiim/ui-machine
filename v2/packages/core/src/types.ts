@@ -115,6 +115,14 @@ export interface Adapter {
   agentInstructions(project: ProjectInfo): string;
   /** Paths written by `prepare` and by the design export, kept out of commits. */
   readonly scratchPaths: readonly string[];
+  /**
+   * Scratch files Claude is told to edit (e.g. the theme it draws the screen with). Every other file in the
+   * scratch folders is put back as it was before Claude, so Claude cannot change the design data or how the
+   * screen is measured.
+   */
+  readonly agentEditable?: readonly string[];
+  /** Why Claude's edit to an `agentEditable` file is not allowed, or null when it is. */
+  checkAgentEdit?(path: string, before: string, after: string): string | null;
   /** True when a failed build looks like a refused download of private libraries. */
   looksLikeMissingSecrets(buildLog: string): boolean;
   /** Checks after Claude's work that the PR must show at the top (e.g. the app's theme was not used). */
