@@ -16,6 +16,7 @@ import {
   type Sandbox,
 } from '@uim/core';
 import { parseAgentStream } from './agent-stream.ts';
+import { removeLeftovers } from './leftovers.ts';
 
 export { parseAgentStream } from './agent-stream.ts';
 
@@ -77,6 +78,7 @@ export class DockerSandbox implements Sandbox {
       VolumeOptions: { Subpath: `${jobId}/${path}` } as Docker.MountSettings['VolumeOptions'],
     });
 
+    await removeLeftovers(this.docker, jobId);
     const network = await this.docker.createNetwork({
       Name: name,
       Internal: true,
