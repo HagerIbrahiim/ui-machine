@@ -123,7 +123,18 @@ When the script says **All done**, the website opens.
 
 1. Open <http://localhost:3000> and press **Continue with Bitbucket**.
 2. Press **Add project** and pick your repo.
-3. Press **New screen** and fill in:
+3. Open the project > **Build values** and add the private values your project needs to build. Your own copy of the
+   project already has them, in the file `local.properties`. For **Mobil Care**, add these three:
+
+   | Name to type | Copy its value from this line of `local.properties` | Tick "Not secret"? |
+   |---|---|---|
+   | `AUTH_TOKEN` | `authToken` | No |
+   | `MOBILAWY_USERNAME` | `mobilawyUsername` | Yes |
+   | `MOBILAWY_TOKEN` | `mobilawyToken` | No |
+
+   Copy only what comes after the `=`. Only an **admin** of the repo on Bitbucket can add them.
+
+4. Press **New screen** and fill in:
 
    | Field | Value |
    |---|---|
@@ -133,7 +144,7 @@ When the script says **All done**, the website opens.
    | Screen name | For example `Reward Screen` |
    | Module | For example `common` or `common:ui` |
 
-4. Press **Build**. At the end you get the pull request link.
+5. Press **Build**. At the end you get the pull request link.
 
 ---
 
@@ -172,7 +183,7 @@ If the setup stops, fix the problem and run it again. It keeps your answers.
 | Bitbucket error or `401` | Website > **Accounts** > disconnect Bitbucket, then connect it again |
 | `You can read ... but not push to it` | Ask for write access to the repo |
 | `low disk` | Free some space on drive C: |
-| The first build fails | Open the job's logs. If a private value is missing, add it under the project's **Build values** |
+| `the project does not build before any change` | Open the job's logs. `Could not resolve com.trianglz...` means a build value is missing or wrong: check step 8, point 3, then press **Run again** |
 | A build is killed or very slow | Raise `memory=` in `C:\Users\<you>\.wslconfig`, quit Docker, run `wsl --shutdown`, open Docker |
 
 Still stuck? Send the job's logs. **Never send** the files in `C:\Users\<you>\.uim`: they are your secrets.
