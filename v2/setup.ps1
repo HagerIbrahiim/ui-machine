@@ -138,7 +138,7 @@ $f = Join-Path $uimHome 'github-client-secret'
 if (-not (Test-Path $f)) { Write-Private $f '' }
 
 # ---------------------------------------------------------------------------------------------------
-Step 'Bitbucket app (README-setup.md, step 2)'
+Step 'Bitbucket client (README-setup.md, step 3)'
 
 Say '  In Bitbucket: your workspace > Settings > Apps and features > OAuth clients > Create OAuth client.'
 Say '  Callback URL:  http://localhost:3000/auth/bitbucket/callback'

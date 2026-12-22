@@ -1,5 +1,5 @@
 # UI Machine v2, phase 3: website and login, plus the database, queue and worker of phase 2.
-# First time on a new PC: run setup.ps1 (it writes .env and the private files). See README-setup.md.
+# First time on a new PC: run setup.ps1, or setup.sh on Linux (it writes .env and the private files). See README-setup.md.
 # UIM_NAME (default uim) prefixes every container and volume, so a second copy can run on the same PC.
 # Build the images:   docker compose --profile images build
 # Start everything:   docker compose up -d
@@ -84,6 +84,8 @@ services:
   web:
     build: { context: .., dockerfile: v2/images/web/Dockerfile }
     image: uim-web
+    # Linux keeps the owner of the private files, so the website runs as that owner (setup.sh sets it).
+    user: '${UIM_USER_ID:-1000}:${UIM_GROUP_ID:-1000}'
     depends_on:
       db: { condition: service_healthy }
       worker: { condition: service_started } # the worker sets up the database tables
