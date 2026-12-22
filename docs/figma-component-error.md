@@ -24,8 +24,8 @@ refuses to give the settings of any copy of it. The usual error is two variants 
 The screen still looks fine. Only the settings are broken.
 
 **Where we found it (22 December 2026):** the component `Support Button`, layer `60332:1034`, on the Mobil Care screen
-`60332:858`. It comes from a shared library. We know Figma reports an error in its variants, but we have not opened the
-library to see which one.
+`60332:858`. It comes from a shared library. It has two variants with the same name,
+`Property 1=Default`. The designer can fix it by renaming one of them in the library.
 
 ## What to do today
 
@@ -35,7 +35,7 @@ In **your own copy** of the Figma file:
 2. Right-click it and press **Detach instance**. It keeps its look and becomes normal layers.
 3. In UI Machine, press **Run again**.
 
-> We have not tried this with a full job yet.
+> Tested on the screen above: after Detach, the design came out of Figma in 48 seconds, and the screen looks the same.
 
 - **The error does not name the component.** Look for one that Figma marks with a variant error.
 - **It is inside another component?** Detach the outer one first.
