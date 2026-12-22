@@ -132,6 +132,7 @@ When the script says **All done**, the website opens.
    | `MOBILAWY_USERNAME` | `mobilawyUsername` | Yes |
    | `MOBILAWY_TOKEN` | `mobilawyToken` | No |
 
+   Type the names in **capital letters**, exactly as in the first column. `authToken` does not work, `AUTH_TOKEN` does.
    Copy only what comes after the `=`. Only an **admin** of the repo on Bitbucket can add them.
 
 4. Press **New screen** and fill in:
