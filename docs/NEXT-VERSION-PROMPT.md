@@ -61,7 +61,7 @@ Show the job id and link to a simple job page (the full progress page is step 3)
 
 ## 2. What exists today (the POC)
 
-Read `README.md` first. It explains the POC in detail. Short version:
+Read `docs/old-version-README.md` first. It explains the POC in detail. Short version:
 
 - A developer pushes a `ui/*` branch with `ui-request.json` (one Figma link). The machine builds the screen in **Jetpack Compose**, measures it against Figma, fixes up to 8 times, and pushes code + a `ui-report/` folder back to the same branch.
 - Written in **Bash + Python + Kotlin**, in **2 Docker containers** (`figma/`, `builder/`), started by `compose.yaml`.
@@ -297,7 +297,7 @@ Decide each with a short comparison table and a clear recommendation, in simple 
 
 ### Step A: agree on the whole picture (no code)
 
-1. Read `README.md`, `compose.yaml`, `builder/`, `figma/`, `bridge/`, `tunnel/`, and skim `builder/plugin/README.md`.
+1. Read `docs/old-version-README.md`, `compose.yaml`, `builder/`, `figma/`, `bridge/`, `tunnel/`, and skim `builder/plugin/README.md`.
 2. Tell the user in a few lines what you understood. Wait for their OK.
 3. Go through the open points in section 5, **one at a time**, with a recommendation each.
 4. Write **one spec file**: `docs/spec.md` (UX, language + why, architecture, security, per-project config, open risks).

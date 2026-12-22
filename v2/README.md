@@ -1,4 +1,7 @@
-# UI Machine v2
+# UI Machine v2: notes for developers
+
+> **Only want to use it?** Follow the setup guide: [Windows](README-setup.md) or [Linux](README-setup-linux.md).
+> This page explains how the code works inside.
 
 Figma frames in, verified UI code out, as a pull request. Spec: [`../docs/spec.md`](../docs/spec.md).
 The POC in the folders above is kept as reference and is not used by v2.
