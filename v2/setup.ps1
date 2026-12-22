@@ -178,11 +178,11 @@ if ($redo -match '^[yY]') {
 } else { Good 'Kept the saved Claude token' }
 
 # ---------------------------------------------------------------------------------------------------
-Step 'Figma file (README-setup.md, "Before you start")'
+Step 'Figma file (README-setup.md, step 5)'
 
 Say "  The link of your project's whole design file, not of one screen (no node-id needed)."
 Say '  Open the file in your browser and copy its address: https://www.figma.com/design/<your file code>/<name>'
-Say '  You need EDIT access to it. All the screens you build must come from this file.'
+Say '  Use a file you can EDIT: your own copy (Duplicate to drafts), not the original you can only view.'
 do {
   $figma = Ask "  Paste the link of your project's whole Figma file" $old['FIGMA_FILE_URL']
   $ok = $figma -match '^https://www\.figma\.com/(design|file)/[A-Za-z0-9]+'

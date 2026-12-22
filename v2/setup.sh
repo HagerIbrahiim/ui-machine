@@ -88,11 +88,11 @@ fi
 good 'Claude token saved'
 
 # ----------------------------------------------------------------------------------------------------
-step 'Figma file (README-setup-linux.md, "Before you start")'
+step 'Figma file (README-setup-linux.md, step 5)'
 
 say "The link of your project's whole design file, not of one screen (no node-id needed)."
 say 'Open the file in your browser and copy its address: https://www.figma.com/design/<your file code>/<name>'
-say 'You need EDIT access to it. All the screens you build must come from this file.'
+say 'Use a file you can EDIT: your own copy (Duplicate to drafts), not the original you can only view.'
 while :; do
   ask "Paste the link of your project's whole Figma file" "$(old FIGMA_FILE_URL)"; figma=${REPLY%%\?*}
   [[ $figma =~ ^https://www\.figma\.com/(design|file)/[A-Za-z0-9]+ ]] && break
