@@ -168,6 +168,7 @@ If the setup stops, fix the problem and run it again. It keeps your answers.
 | `LOGIN NEEDED` | Open <http://localhost:6080/vnc.html?autoconnect=1&reconnect=1&view_only=0&resize=scale> and sign in to Figma |
 | `plugin did not connect` | Check that the setup has the link of **your copy** (step 5), then run `docker compose restart figma` |
 | `this link is from another Figma file` | Copy the frame link from **your copy** (step 5), not from the original file |
+| `Component set for node has existing errors` | A component in the design is broken. In your copy, right-click it > **Detach instance**, then **Run again**. [More](../docs/figma-component-error.md) |
 | Bitbucket error or `401` | Website > **Accounts** > disconnect Bitbucket, then connect it again |
 | `You can read ... but not push to it` | Ask for write access to the repo |
 | `low disk` | Free some space on drive C: |
