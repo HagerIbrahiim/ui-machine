@@ -60,12 +60,13 @@ good "Private files go in $home (never share this folder)"
 good 'Database password and encryption key are there'
 
 # ----------------------------------------------------------------------------------------------------
-step 'Bitbucket client (README-setup-linux.md, step 3)'
+step 'Bitbucket client (README-setup-linux.md, step 4)'
 
-ask 'Client ID' "$(old BITBUCKET_CLIENT_ID)"; bitbucket_id=$REPLY
+say 'When you saved the OAuth client, Bitbucket generated two codes: Client ID and Secret. Copy them from that page.'
+ask 'Paste the Client ID' "$(old BITBUCKET_CLIENT_ID)"; bitbucket_id=$REPLY
 [ -n "$bitbucket_id" ] || stop 'The Bitbucket Client ID is needed to log in.'
 f=$home/bitbucket-client-secret
-if [ -s "$f" ]; then ask_secret 'Secret (hidden; Enter = keep the saved one)'; else ask_secret 'Secret (hidden while you paste)'; fi
+if [ -s "$f" ]; then ask_secret 'Paste the Secret (hidden; Enter = keep the saved one)'; else ask_secret 'Paste the Secret (nothing shows while you paste; press Enter after)'; fi
 if [ -n "$REPLY" ]; then printf '%s' "$REPLY" > "$f"; fi
 [ -s "$f" ] || stop 'The Bitbucket secret is needed to log in.'
 good 'Bitbucket secret saved'
@@ -89,9 +90,11 @@ good 'Claude token saved'
 # ----------------------------------------------------------------------------------------------------
 step 'Figma file (README-setup-linux.md, "Before you start")'
 
-say 'You need EDIT access to this file. Every frame link you use later must come from it.'
+say "The link of your project's whole design file, not of one screen (no node-id needed)."
+say 'Open the file in your browser and copy its address: https://www.figma.com/design/<your file code>/<name>'
+say 'You need EDIT access to it. All the screens you build must come from this file.'
 while :; do
-  ask 'Figma file link' "$(old FIGMA_FILE_URL)"; figma=${REPLY%%\?*}
+  ask "Paste the link of your project's whole Figma file" "$(old FIGMA_FILE_URL)"; figma=${REPLY%%\?*}
   [[ $figma =~ ^https://www\.figma\.com/(design|file)/[A-Za-z0-9]+ ]] && break
   warn 'That is not a Figma file link (https://www.figma.com/design/...).'
 done
@@ -141,7 +144,7 @@ good 'Everything is running'
 
 step 'Last step: sign in to Figma (only the first time)'
 say 'Sign in on the page that opens, then leave it. The design file and the plugin open by themselves.'
-open_page 'http://localhost:6080/vnc.html?autoconnect=1&resize=scale'
+open_page 'http://localhost:6080/vnc.html?autoconnect=1&reconnect=1&view_only=0&resize=scale'
 say 'Waiting for Figma (up to 15 minutes)...'
 last=; ready=
 for _ in $(seq 180); do

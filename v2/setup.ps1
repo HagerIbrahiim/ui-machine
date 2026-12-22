@@ -138,19 +138,20 @@ $f = Join-Path $uimHome 'github-client-secret'
 if (-not (Test-Path $f)) { Write-Private $f '' }
 
 # ---------------------------------------------------------------------------------------------------
-Step 'Bitbucket client (README-setup.md, step 3)'
+Step 'Bitbucket client (README-setup.md, step 4)'
 
 Say '  In Bitbucket: your workspace > Settings > Apps and features > OAuth clients > Create OAuth client.'
 Say '  Callback URL:  http://localhost:3000/auth/bitbucket/callback'
 Say '  Scopes:        Account Read, Pull requests Write (it ticks Repositories Write by itself)'
-$ws = Read-Host '  Your Bitbucket workspace name (Enter = skip opening the page)'
+$ws = Read-Host '  Your PERSONAL Bitbucket workspace name, not the company one (Enter = skip opening the page)'
 if ($ws) { Start-Process "https://bitbucket.org/$($ws.Trim())/workspace/settings/oauth-clients" }
 
-$bbId = Ask '  Client ID' $old['BITBUCKET_CLIENT_ID']
+Say '  When you saved the OAuth client, Bitbucket generated two codes: Client ID and Secret. Copy them from that page.'
+$bbId = Ask '  Paste the Client ID' $old['BITBUCKET_CLIENT_ID']
 if (-not $bbId) { Stop-Setup 'The Bitbucket Client ID is needed to log in.' }
 $f = Join-Path $uimHome 'bitbucket-client-secret'
 $have = (Test-Path $f) -and ((Get-Item $f).Length -gt 0)
-$q = if ($have) { '  Secret (hidden; Enter = keep the saved one)' } else { '  Secret (hidden while you paste)' }
+$q = if ($have) { '  Paste the Secret (hidden; Enter = keep the saved one)' } else { '  Paste the Secret (nothing shows while you paste; press Enter after)' }
 $bbSecret = Ask-Secret $q
 if ($bbSecret) { Write-Private $f $bbSecret; Good 'Saved the Bitbucket secret' }
 elseif ($have) { Good 'Kept the saved Bitbucket secret' }
@@ -179,10 +180,11 @@ if ($redo -match '^[yY]') {
 # ---------------------------------------------------------------------------------------------------
 Step 'Figma file (README-setup.md, "Before you start")'
 
-Say '  The design file the machine opens. You need EDIT access to it (or your own copy of it).'
-Say '  Every frame link you paste later must come from this same file.'
+Say "  The link of your project's whole design file, not of one screen (no node-id needed)."
+Say '  Open the file in your browser and copy its address: https://www.figma.com/design/<your file code>/<name>'
+Say '  You need EDIT access to it. All the screens you build must come from this file.'
 do {
-  $figma = Ask '  Figma file link' $old['FIGMA_FILE_URL']
+  $figma = Ask "  Paste the link of your project's whole Figma file" $old['FIGMA_FILE_URL']
   $ok = $figma -match '^https://www\.figma\.com/(design|file)/[A-Za-z0-9]+'
   if (-not $ok) { Warn 'That is not a Figma file link (https://www.figma.com/design/...).' }
 } until ($ok)
@@ -236,7 +238,7 @@ Good 'Everything is running'
 Step 'Last step: sign in to Figma (only the first time)'
 Say '  A page opens with the Figma app inside. Sign in there, like on any PC.'
 Say '  Then leave it: the design file and the plugin open by themselves in 1-2 minutes.'
-Start-Process 'http://localhost:6080/vnc.html?autoconnect=1&resize=scale'
+Start-Process 'http://localhost:6080/vnc.html?autoconnect=1&reconnect=1&view_only=0&resize=scale'
 Say '  Waiting for Figma (up to 15 minutes)...'
 
 $last = ''; $ready = $false
