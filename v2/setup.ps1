@@ -45,6 +45,36 @@ function Random-Text($bytes) {
   return [Convert]::ToBase64String($b)
 }
 
+# True when Docker answers. With 'Stop', Windows PowerShell treats any error text from docker as a crash.
+function Test-Docker {
+  $ErrorActionPreference = 'Continue'
+  # While Docker is still starting, 'docker info' can succeed with an empty version.
+  $version = "$(docker info --format '{{.ServerVersion}}' 2>$null)".Trim()
+  return ($LASTEXITCODE -eq 0) -and ($version -ne '')
+}
+
+# Opens Docker Desktop and waits for it, up to 4 minutes.
+function Start-Docker {
+  $exe = Join-Path $env:ProgramFiles 'Docker\Docker\Docker Desktop.exe'
+  if (Test-Path -LiteralPath $exe) { Start-Process $exe }
+  Say '  Waiting for Docker Desktop. If it shows a window with questions, answer them (you can skip signing in).'
+  for ($i = 0; $i -lt 80; $i++) {
+    if (Test-Docker) { return }
+    Start-Sleep -Seconds 3
+  }
+  Stop-Setup 'Docker did not start. Open Docker Desktop, wait until it says "Engine running", then run this again.'
+}
+
+# Sets memory= under [wsl2] in .wslconfig, keeping everything else. False if a memory= is already there.
+function Set-DockerMemory($path, $gb) {
+  $text = if (Test-Path -LiteralPath $path) { [IO.File]::ReadAllText($path) } else { '' }
+  if ($text -match '(?im)^\s*memory\s*=') { return $false }
+  if ($text -match '(?im)^\s*\[wsl2\]') { $text = $text -replace '(?im)^(\s*\[wsl2\][^\r\n]*)', "`$1`r`nmemory=${gb}GB" }
+  else { $text = "[wsl2]`r`nmemory=${gb}GB`r`n" + $text }
+  [IO.File]::WriteAllText($path, $text)
+  return $true
+}
+
 # Reads v2\.env into a table (keeps the values a previous run wrote).
 function Read-Env($path) {
   $t = @{}
@@ -62,16 +92,26 @@ Step 'Checking this PC'
 if (-not (Get-Command docker -ErrorAction SilentlyContinue)) {
   Stop-Setup 'Docker is not installed. Install Docker Desktop (README-setup.md, step 1), restart the PC, then run this again.'
 }
-docker info --format '{{.ServerVersion}}' 2>$null | Out-Null
-if ($LASTEXITCODE -ne 0) {
-  Stop-Setup 'Docker is installed but not running. Open Docker Desktop, wait until it says "Engine running", then run this again.'
-}
+if (-not (Test-Docker)) { Start-Docker }
 Good 'Docker is running'
 
 $ramGb = [math]::Round((Get-CimInstance Win32_ComputerSystem).TotalPhysicalMemory / 1GB)
 $dockerGb = [math]::Round([double](docker info --format '{{.MemTotal}}') / 1GB)
 if ($ramGb -lt 16) { Warn "This PC has $ramGb GB of memory. 16 GB is the minimum; builds may fail." } else { Good "Memory: $ramGb GB" }
-if ($dockerGb -lt 10) { Warn "Docker may use only $dockerGb GB. Give it at least 10 GB (README-setup.md, step 1)." } else { Good "Docker may use $dockerGb GB" }
+if ($dockerGb -lt 10 -and $ramGb -ge 15) {
+  $want = if ($ramGb -ge 32) { 20 } elseif ($ramGb -ge 24) { 14 } else { 12 }
+  Warn "Docker may use only $dockerGb GB. Android builds need more."
+  $yes = Read-Host "  Give Docker $want GB? It restarts Docker and anything else using WSL. (Y/n)"
+  if ($yes -notmatch '^[nN]') {
+    if (Set-DockerMemory (Join-Path $env:USERPROFILE '.wslconfig') $want) {
+      Read-Host '  Quit Docker Desktop (right-click its whale icon near the clock > Quit), then press Enter here' | Out-Null
+      wsl --shutdown
+      Start-Docker
+      $dockerGb = [math]::Round([double](docker info --format '{{.MemTotal}}') / 1GB)
+    } else { Warn 'Your .wslconfig already sets a memory limit, so it was not changed. Raise memory= there yourself.' }
+  }
+}
+if ($dockerGb -lt 10) { Warn "Docker may use $dockerGb GB. Builds may be slow or fail." } else { Good "Docker may use $dockerGb GB" }
 
 $drive = (Get-Item $env:LOCALAPPDATA).PSDrive.Name
 $freeGb = [math]::Round((Get-PSDrive $drive).Free / 1GB)
@@ -98,7 +138,7 @@ $f = Join-Path $uimHome 'github-client-secret'
 if (-not (Test-Path $f)) { Write-Private $f '' }
 
 # ---------------------------------------------------------------------------------------------------
-Step 'Bitbucket app (README-setup.md, step 3)'
+Step 'Bitbucket app (README-setup.md, step 2)'
 
 Say '  In Bitbucket: your workspace > Settings > Apps and features > OAuth clients > Create OAuth client.'
 Say '  Callback URL:  http://localhost:3000/auth/bitbucket/callback'
@@ -117,7 +157,7 @@ elseif ($have) { Good 'Kept the saved Bitbucket secret' }
 else { Stop-Setup 'The Bitbucket secret is needed to log in.' }
 
 # ---------------------------------------------------------------------------------------------------
-Step 'Claude (README-setup.md, step 2)'
+Step 'Claude'
 
 $claudeFile = Join-Path $uimHome 'claude-token'
 $have = (Test-Path $claudeFile) -and ((Get-Item $claudeFile).Length -gt 0)
@@ -127,7 +167,7 @@ if ($redo -match '^[yY]') {
     Say '  Running "claude setup-token". Sign in in the browser, then copy the long token it prints (starts with sk-ant-).'
     claude setup-token
   } else {
-    Warn 'Claude Code is not installed here. Install it (README-setup.md, step 2), run "claude setup-token", copy the token.'
+    Warn 'Claude Code is not installed here. Install it from https://code.claude.com/docs, run "claude setup-token", copy the token.'
   }
   $token = Ask-Secret '  Paste the token (hidden)'
   if (-not $token) { Stop-Setup 'The Claude token is needed: the machine uses your Claude subscription.' }
@@ -137,7 +177,7 @@ if ($redo -match '^[yY]') {
 } else { Good 'Kept the saved Claude token' }
 
 # ---------------------------------------------------------------------------------------------------
-Step 'Figma (README-setup.md, step 4)'
+Step 'Figma file (README-setup.md, "Before you start")'
 
 Say '  The design file the machine opens. You need EDIT access to it (or your own copy of it).'
 Say '  Every frame link you paste later must come from this same file.'
@@ -193,9 +233,25 @@ for ($i = 0; $i -lt 60 -and -not $up; $i++) {
 if (-not $up) { Stop-Setup 'The website did not answer on http://localhost:3000. Run: docker compose logs web worker' }
 Good 'Everything is running'
 
-Step 'Last step: sign in to Figma once'
-Say '  A page opens with the Figma app inside. Sign in to Figma there, like on any PC.'
-Say '  Then wait 1-2 minutes: the design file and the plugin open by themselves.'
-Say '  Check it with:  docker compose logs figma   (it should end with READY)'
-Say '  After that, open http://localhost:3000 and press "Continue with Bitbucket".'
+Step 'Last step: sign in to Figma (only the first time)'
+Say '  A page opens with the Figma app inside. Sign in there, like on any PC.'
+Say '  Then leave it: the design file and the plugin open by themselves in 1-2 minutes.'
 Start-Process 'http://localhost:6080/vnc.html?autoconnect=1&resize=scale'
+Say '  Waiting for Figma (up to 15 minutes)...'
+
+$last = ''; $ready = $false
+for ($i = 0; $i -lt 180 -and -not $ready; $i++) {
+  # Only the lines that start with a time are Figma's status; other programs write there too.
+  $line = "$(docker compose logs figma --tail 50 --no-color --no-log-prefix | Where-Object { $_ -match '^\d\d:\d\d:\d\d ' } | Select-Object -Last 1)".Trim()
+  if ($line -match 'READY$') { $ready = $true; break }
+  if ($line -ne $last) { Say "    $line"; $last = $line }
+  Start-Sleep -Seconds 5
+}
+if (-not $ready) {
+  Stop-Setup 'Figma is not ready yet. Everything else is running. See README-setup.md, "When something fails", then run this again.'
+}
+Good 'Figma is ready'
+
+Step 'All done'
+Say '  Opening http://localhost:3000. Press "Continue with Bitbucket" and build your first screen.'
+Start-Process 'http://localhost:3000'
