@@ -55,7 +55,7 @@ services:
       UIM_SECRETS_KEY_FILE: /run/secrets/secrets-key
       UIM_CLAUDE_TOKEN_FILE: /run/secrets/claude-token
       # Which Claude model writes the UI (an alias such as opus or sonnet, or a full name).
-      UIM_CLAUDE_MODEL: '${UIM_CLAUDE_MODEL:-}'
+      UIM_CLAUDE_MODEL: '${UIM_CLAUDE_MODEL-opus}'
       UIM_JOBS_ROOT: /jobs
       UIM_JOBS_VOLUME: ${UIM_NAME:-uim}-jobs
       UIM_GRADLE_VOLUME_PREFIX: ${UIM_NAME:-uim}-gradle-w

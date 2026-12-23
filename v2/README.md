@@ -69,7 +69,7 @@ common words in the code stay readable. The result is a branch `ui-machine/<scre
 pictures on the branch `ui-machine/reports`, and the PR text in the job folder (volume `uim-jobs`).
 
 Settings in `.env`: `UIM_SLOTS` (jobs at once, 2), `UIM_MIN_FREE_GB` (no new job under this, 20),
-`UIM_JOB_MINUTES` (time limit, 90), `UIM_CLAUDE_MODEL` (which Claude writes the UI; empty: the login's default). Stopping the worker puts running jobs back in the queue.
+`UIM_JOB_MINUTES` (time limit, 90), `UIM_CLAUDE_MODEL` (which Claude writes the UI: `opus` unless you set another; set but empty: the login's default). Stopping the worker puts running jobs back in the queue.
 
 ## Develop
 
