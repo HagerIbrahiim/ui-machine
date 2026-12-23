@@ -20,6 +20,8 @@ interface RawNode {
     fontWeight: number;
     letterSpacing: number;
     color: string | null;
+    /** Android's own font, because the code named none. Missing in older dumps. */
+    systemFont?: boolean;
   };
   textBox?: { x: number; w: number };
   /** Full height of the laid-out text, before any parent cuts it. */
@@ -47,7 +49,7 @@ export interface Expected {
   instances?: Array<{ nodeId: string; setName?: string; name?: string }>;
 }
 
-interface ScreenNode {
+export interface ScreenNode {
   id: string;
   name?: string;
   hidden?: boolean;
@@ -55,6 +57,7 @@ interface ScreenNode {
   asset?: unknown;
   box?: { w: number; h: number };
   layout?: { display?: string };
+  font?: { family?: string };
   children?: ScreenNode[];
 }
 
@@ -63,7 +66,7 @@ export interface Screen {
 }
 
 /** Layers drawn by the phone (status bar, home indicator), not by the app. */
-const PHONE_CHROME = /status ?bar|home indicator/i;
+export const PHONE_CHROME = /status ?bar|home indicator/i;
 
 const r2 = (v: number) => Math.round(v * 100) / 100;
 
@@ -178,7 +181,7 @@ export function rawToMeasured(opts: {
       ].map((k) => [k, null]),
     );
     const u: Record<string, string> = {
-      fontFamily: 'raw dump has no font family',
+      fontFamily: 'the font name is not readable; fontDeltas checks that it is the app\'s font',
       fill: 'icon paint not in the raw dump',
       borderColor: 'raw dump has no stroke colour',
       borderWidth: 'raw dump has no stroke width',
@@ -259,6 +262,19 @@ export function rawToMeasured(opts: {
   };
 }
 
+/** Layers the phone draws itself (clock, battery, home bar) that the screen built anyway. */
+export function builtPhoneChrome(screen: Screen, raw: RawDump): string[] {
+  const tags = new Set(raw.nodes.map((n) => n.nodeId));
+  const found: string[] = [];
+  const walk = (n: ScreenNode): void => {
+    if (!PHONE_CHROME.test(n.name ?? '')) return (n.children ?? []).forEach(walk);
+    const built = (m: ScreenNode): boolean => tags.has(m.id) || (m.children ?? []).some(built);
+    if (built(n)) found.push(n.name!);
+  };
+  screen.nodes.forEach(walk);
+  return found;
+}
+
 /** The comparison tool does not compare icon sizes, so the adapter does. */
 export function iconSizeDeltas(
   screen: Screen,
@@ -319,4 +335,34 @@ export function textFitDeltas(raw: RawDump): ReturnType<typeof iconSizeDeltas> {
       expected: 'letters fit inside the box',
       actual: `text ${r2(n.textHeight!)} tall in a ${r2(n.height)} box`,
     }));
+}
+
+/** Fonts Android has by itself: a design that uses them is right to be drawn with the system font. */
+const ANDROID_FONT = /^(roboto|noto)\b/i;
+
+/**
+ * Text drawn with Android's own font although the design uses another one: the code named no font.
+ * Size and weight then measure right while the letters look different. Only for apps that have their own fonts.
+ */
+export function fontDeltas(screen: Screen, raw: RawDump, appHasFonts: boolean): ReturnType<typeof iconSizeDeltas> {
+  if (!appHasFonts && !raw.nodes.some((n) => n.textStyle?.systemFont === false)) return [];
+  const byTag = new Map(raw.nodes.map((n) => [n.nodeId, n]));
+  const out: ReturnType<typeof iconSizeDeltas> = [];
+  const walk = (n: ScreenNode) => {
+    if (n.hidden || PHONE_CHROME.test(n.name ?? '')) return;
+    const family = n.font?.family;
+    if (family && !ANDROID_FONT.test(family) && byTag.get(n.id)?.textStyle?.systemFont) {
+      out.push({
+        severity: 'high',
+        nodeId: n.id,
+        name: n.name,
+        field: 'fontFamily',
+        expected: `${family} (the app's own font)`,
+        actual: "Android's font: the text style has no fontFamily, start from a style of the app's theme",
+      });
+    }
+    n.children?.forEach(walk);
+  };
+  screen.nodes.forEach(walk);
+  return out;
 }

@@ -1,14 +1,20 @@
-import { mkdir, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { ProjectInfo } from '@uim/core';
-import { appColors, appColorsMarkdown } from './app-colors.ts';
+import { appComponents, appComponentsMarkdown } from './app-components.ts';
+import { appNames, appNamesMarkdown, screenValues } from './app-names.ts';
+import type { Avoid } from './code-check.ts';
 import { readFrameSize } from './frame.ts';
+import type { Screen, ScreenNode } from './raw-to-measured.ts';
+import { readSources } from './sources.ts';
 
 /** What the build box needs to draw and measure every state. Written to design/render/job.json. */
 export interface RenderJob {
   module: string;
   testTask: string | null;
   locale: string | null;
+  /** The team's `avoid:` list, for the code check. */
+  avoid?: Avoid[];
   states: Array<{
     /** Safe file and method name: s1, s2… (state names can be Arabic or have spaces). */
     key: string;
@@ -69,7 +75,9 @@ fun ProjectTheme(content: @Composable () -> Unit) {
 
 export async function writeRenderFiles(project: ProjectInfo): Promise<RenderJob> {
   const states: RenderJob['states'] = [];
+  const design: ScreenNode[] = [];
   for (const [i, f] of project.frames.entries()) {
+    design.push(...((JSON.parse(await readFile(join(project.repoDir, f.screenFile), 'utf8')) as Partial<Screen>).nodes ?? []));
     const size = await readFrameSize(project.repoDir, f.screenFile);
     states.push({
       key: `s${i + 1}`,
@@ -86,6 +94,7 @@ export async function writeRenderFiles(project: ProjectInfo): Promise<RenderJob>
     module: project.module,
     testTask: project.testTask,
     locale: project.locale,
+    avoid: project.avoid ?? [],
     states,
   };
   const dir = join(project.repoDir, RENDER_DIR);
@@ -93,7 +102,9 @@ export async function writeRenderFiles(project: ProjectInfo): Promise<RenderJob>
   await writeFile(join(dir, 'job.json'), JSON.stringify(job, null, 2));
   await writeFile(join(dir, 'UiRenderTest.kt'), renderTestSource(job));
   await writeFile(join(dir, 'ProjectTheme.kt'), PROJECT_THEME_SOURCE);
-  await writeFile(join(dir, 'app-colors.md'), appColorsMarkdown(await appColors(project.repoDir)));
+  const sources = await readSources(project.repoDir);
+  await writeFile(join(dir, 'app-names.md'), appNamesMarkdown(appNames(sources), screenValues(design)));
+  await writeFile(join(dir, 'app-components.md'), appComponentsMarkdown(appComponents(sources)));
   await writeFile(
     join(project.repoDir, 'design', 'target.json'),
     JSON.stringify({ profile: 'android-compose', detectedFrom: 'UI Machine compose adapter' }),

@@ -1,4 +1,4 @@
-import type { StateMeasure } from './types.ts';
+import type { RenderOutcome, StateMeasure } from './types.ts';
 
 export interface ReportInput {
   screenName: string;
@@ -12,6 +12,8 @@ export interface ReportInput {
   costUsd: number | null;
   /** Machine checks the reader must see first, e.g. the screen was drawn without the app's theme. */
   warnings?: string[];
+  /** What the code check still finds in the new code. */
+  review?: string[];
 }
 
 function overall(states: StateMeasure[]): string {
@@ -49,6 +51,8 @@ export function pullRequestBody(r: ReportInput): string {
       lines.push('', '</details>', '');
     }
   }
+  if (r.review?.length)
+    lines.push('## Code check', '', 'Found by a script in the new code:', '', ...r.review.map((f) => `- ${f}`), '');
   if (r.claudeMessage.trim()) lines.push('## Notes from Claude', '', r.claudeMessage.trim(), '');
   lines.push('---', '_Built by UI Machine._');
   return lines.join('\n');
@@ -56,6 +60,13 @@ export function pullRequestBody(r: ReportInput): string {
 
 function cell(v: unknown): string {
   return JSON.stringify(v ?? null).replace(/\|/g, '\\|');
+}
+
+/** Everything a good render has to say to Claude: the measurements, the code check, and how to fix. */
+export function renderText(o: Extract<RenderOutcome, { ok: true }>, outDir: string): string {
+  const part = (title: string, xs: string[] | undefined) =>
+    xs?.length ? `\n\n${title}\n${xs.map((x) => `  - ${x}`).join('\n')}` : '';
+  return renderSummary(o.states, outDir) + part('CODE CHECK (fix these too):', o.review) + part('HOW TO FIX:', o.tips);
 }
 
 /** One line per state, for Claude and for logs. */

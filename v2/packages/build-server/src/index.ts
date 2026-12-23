@@ -1,6 +1,6 @@
 import { timingSafeEqual } from 'node:crypto';
 import { createServer, type IncomingMessage, type Server } from 'node:http';
-import { AGENT_OUT_DIR, Masker, renderSummary, type BuildRunner, type RenderOutcome } from '@uim/core';
+import { AGENT_OUT_DIR, Masker, renderText, type BuildRunner, type RenderOutcome } from '@uim/core';
 
 /**
  * The build box's only door. The agent box and the worker ask it to build, draw and measure.
@@ -38,7 +38,7 @@ export function buildServer(opts: { runner: BuildRunner; token: string; secrets:
       );
       if (url.searchParams.get('format') === 'text') {
         const text = outcome.ok
-          ? renderSummary(outcome.states, AGENT_OUT_DIR)
+          ? renderText(outcome, AGENT_OUT_DIR)
           : `${outcome.kind.toUpperCase()}\n${outcome.log}`;
         return send(200, text, 'text/plain');
       }

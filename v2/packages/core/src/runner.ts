@@ -6,8 +6,9 @@ import { figmaFileKey, guessLocale, slug, validateFrames } from './frames.ts';
 import { changedPaths, cloneBranch, excludeLocally, git, pushFilesToBranch } from './git.ts';
 import type { Logger } from './logger.ts';
 import { buildPrompt } from './prompt.ts';
-import { pullRequestBody, renderSummary } from './report.ts';
+import { pullRequestBody, renderText } from './report.ts';
 import { restoreScratch, snapshotScratch } from './scratch.ts';
+import { findProjectSkills } from './skills.ts';
 import type {
   Adapter,
   ClaudeAuth,
@@ -96,6 +97,12 @@ export async function runJob(req: JobRequest, deps: RunnerDeps): Promise<JobResu
     const settings = await loadProjectSettings(repoDir);
     const adapter = await pickAdapter(deps.adapters, settings, repoDir);
     log.info(`stack: ${adapter.id}`);
+    const skills = await findProjectSkills(repoDir, adapter.skillTopic, settings.config.skills);
+    log.step(
+      `skills Claude gets in full: ${skills.included.map((s) => s.name).join(', ') || 'none'}` +
+        (skills.mustLoad.length > 0 ? ` · told to load: ${skills.mustLoad.join(', ')}` : '') +
+        (skills.others.length > 0 ? ` · its choice: ${skills.others.join(', ')}` : ''),
+    );
     const modules = await adapter.listModules(repoDir);
     const module = req.module ?? settings.config.defaultModule ?? adapter.defaultModule(modules);
     if (!module || !modules.includes(module)) {
@@ -123,6 +130,7 @@ export async function runJob(req: JobRequest, deps: RunnerDeps): Promise<JobResu
         )),
       testTask: settings.config.testTask ?? null,
       theme: settings.config.theme ?? null,
+      avoid: settings.config.avoid,
       frames: frames.map((f) => {
         const e = exported.find((x) => x.nodeId === f.nodeId);
         if (!e) throw new StopError(`Figma gave no data for frame ${f.nodeId}.`);
@@ -170,6 +178,7 @@ export async function runJob(req: JobRequest, deps: RunnerDeps): Promise<JobResu
         notes: req.notes,
         project,
         settings,
+        skills,
         stackInstructions: adapter.agentInstructions(project),
         forbidden,
       }),
@@ -206,7 +215,7 @@ export async function runJob(req: JobRequest, deps: RunnerDeps): Promise<JobResu
       throw new StopError(`the final check failed (${final.kind}).`);
     }
     states = final.states;
-    log.info(renderSummary(states, 'out'));
+    log.info(renderText(final, 'out'));
     const warnings = (await adapter.warnings?.(project)) ?? [];
     for (const w of warnings) log.step(`WARNING: ${w}`);
 
@@ -259,6 +268,7 @@ export async function runJob(req: JobRequest, deps: RunnerDeps): Promise<JobResu
         minutes: minutes(),
         costUsd,
         warnings,
+        review: final.review,
       }),
     });
     log.step(`pull request ready: ${pr.url}`);
