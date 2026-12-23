@@ -41,6 +41,10 @@ worker ◄─ final check without Claude ─────────────
 - Claude runs on the **requester's own** subscription. They sign in once on the Accounts page; Claude Code itself
   keeps the login in a Docker volume of that person (`uim-claude-<random id>`), mounted only into their own jobs.
   One running job per person. A usage limit pauses only that person. Design: [`../docs/design-personal-claude.md`](../docs/design-personal-claude.md).
+- The design is read with the **requester's own** Figma. The worker starts a Figma box for it with that person's login
+  (volume `uim-figma-p-<random id>`), one at a time, and removes it after. Design: [`../docs/design-personal-figma.md`](../docs/design-personal-figma.md).
+- Command line jobs use the machine's own Figma box: `docker compose --profile figma up -d figma`, with `FIGMA_FILE_URL`
+  in `.env`. Its screen is <http://localhost:6080/vnc.html> (password `figma`, or `FIGMA_SCREEN_PASSWORD`).
 - `claude-token` in `UIM_HOME` (from `claude setup-token`) is only for command line jobs, and may be empty.
 - Both boxes are deleted at the end of the job.
 

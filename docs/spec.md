@@ -81,7 +81,7 @@ Speed note: the POC was slow because of **polling** and the **Gradle build**, no
         └──────┬───────────────────────────┘      • build box  (adapter image + secrets)
                │ list frames / thumbnails / export
         ┌──────▼───────┐
-        │ Figma box    │  Figma desktop + Design Twin, one shared machine account
+        │ Figma box    │  Figma desktop + Design Twin, one per person, only while needed
         └──────────────┘
 ```
 
@@ -113,7 +113,7 @@ Every adapter returns the **same measurement format** (Design Twin's `measured.j
 - Workers: configurable, start with **2**. Each job has its own folder and containers.
 - Gradle: one shared **read-only** dependency cache + a small writable cache per worker.
 - Per-branch lock: two jobs for the same target branch run one after the other.
-- The Figma box exports one frame set at a time (short; a small internal queue).
+- One Figma box at a time (about 2.5 GB of memory each); `UIM_FIGMA_AT_ONCE` allows more. Other jobs wait in line.
 - **Low disk**: the queue pauses below a set free-space limit and shows why on the site.
 - **Claude usage limit**: only that person's jobs wait until the reset; jobs are not failed. One running job per person.
 - Job time limit: 90 minutes, then it stops with a clear reason.
@@ -208,7 +208,7 @@ forbidden: ["app/google-services.json"]
 4. **Frame picker** with pictures + state names (shared Figma account).
 5. **Progress page** (steps + live logs) + PR with report on the right provider.
 6. **Server-ready packaging**: images, one `compose.yaml`, env settings, Caddy HTTPS, daily DB backup, Cloudflare Tunnel for PC use, deploy guide.
-7. Optional, last: personal "Connect Figma", Slack DM.
+7. Optional, last: Slack DM. (Personal "Connect Figma": done, [design](design-personal-figma.md).)
 
 Each phase: short plan → user OK → build with tests → really run it → code review → show the result.
 
@@ -217,7 +217,7 @@ Each phase: short plan → user OK → build with tests → really run it → co
 | Risk | Effect | What we do |
 |---|---|---|
 | Each person's Claude **subscription** used through our site | Anthropic's rules allow signing in to the unmodified Claude Code, but do not settle this exact case | Ask Anthropic before opening it to the team ([two questions](design-personal-claude.md)) |
-| Shared **Figma** machine account | Free seat shared by a team may not fit Figma's terms | User to check; personal "Connect Figma" is in the later list |
+| Personal **Figma** logins are kept on the machine that runs the site | Its admin could reach them | Fine while each developer runs their own copy. On a shared server: decide again (a Figma plugin keeps the login out) |
 | **Design Twin** is third-party | License for a shared team service unknown; we depend on its updates | User to check the license; it sits behind `DesignSource`, so it can be replaced |
 | Design Twin cannot read the file key | Files matched by name | Two open files with the same name → stop with a clear message |
 | "Can view" access may not be enough for the plugin | Teams would need to give more access | Test first in phase 4 |

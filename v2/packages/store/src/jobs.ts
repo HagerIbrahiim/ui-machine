@@ -12,6 +12,7 @@ export const CHANNEL = {
   cancel: 'uim_cancel',
   logs: 'uim_logs',
   claude: 'uim_claude',
+  figma: 'uim_figma',
 } as const;
 
 export interface JobRow {

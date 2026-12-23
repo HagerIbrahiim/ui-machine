@@ -4,9 +4,16 @@ import { hostname } from 'node:os';
 import { join } from 'node:path';
 import { composeAdapter } from '@uim/adapter-compose';
 import { providerToken, providersFromEnv, type Providers } from '@uim/auth';
-import { StopError, forgetCredentials, runJob, type ClaudeAuth, type GitProvider } from '@uim/core';
+import {
+  StopError,
+  forgetCredentials,
+  runJob,
+  type ClaudeAuth,
+  type DesignSource,
+  type GitProvider,
+} from '@uim/core';
 import { DesignTwinSource } from '@uim/design-twin';
-import { ClaudeLoginBoxes, DockerSandbox } from '@uim/docker-boxes';
+import { ClaudeLoginBoxes, DockerSandbox, FigmaBoxes } from '@uim/docker-boxes';
 import { LocalGitProvider } from '@uim/git-local';
 import { FileClaudeAuth } from '@uim/cli/local';
 import { ProviderAuthError, repoGit, type ProviderId } from '@uim/providers';
@@ -21,6 +28,7 @@ import {
   type Sql,
 } from '@uim/store';
 import { ClaudeLogins, claudeFor } from './claude.ts';
+import { FigmaLogins, Turns, figmaFor } from './figma.ts';
 import { Worker } from './worker.ts';
 
 /** Every setting comes from the environment, so the same image runs on a PC or a server. */
@@ -54,7 +62,16 @@ async function main(): Promise<void> {
     volumePrefix: env('UIM_CLAUDE_VOLUME_PREFIX', 'uim-claude-'),
   });
   const claudeLogins = new ClaudeLogins({ sql, keys, boxes: claudeBoxes });
-  const design = new DesignTwinSource(env('UIM_FIGMA_BOX_URL', 'http://figma:7080'));
+  const figmaBoxes = new FigmaBoxes({
+    image: env('UIM_FIGMA_IMAGE', 'uim-figma'),
+    volumePrefix: env('UIM_FIGMA_VOLUME_PREFIX', 'uim-figma-p-'),
+    selfContainer: process.env.UIM_SELF_CONTAINER || hostname(),
+  });
+  const figmaLogins = new FigmaLogins({ sql, boxes: figmaBoxes });
+  // An open Figma takes about 2.5 GB of memory.
+  const figmaTurns = new Turns(Number(env('UIM_FIGMA_AT_ONCE', '1')));
+  // Only for command line jobs. Website jobs use their requester's own Figma.
+  const machineFigma = new DesignTwinSource(env('UIM_FIGMA_BOX_URL', 'http://figma:7080'));
   const diskPath = env('UIM_DISK_CHECK_PATH', jobsRoot);
   const gradlePrefix = env('UIM_GRADLE_VOLUME_PREFIX', 'uim-gradle-w');
 
@@ -75,11 +92,13 @@ async function main(): Promise<void> {
       if (job.attempt > 1) await removeJobFolder(jobsRoot, job.id);
       let git: Awaited<ReturnType<typeof gitFor>>;
       let claude: ClaudeAuth;
+      let figma: DesignSource | null;
       try {
         git = await gitFor(sql, keys, providers, job, jobsRoot, timeLimitMs);
         claude = await claudeFor(sql, job, git.website && job.userId === null, machineClaude, (s) =>
           claudeBoxes.volume(s),
         );
+        figma = await figmaFor(sql, job, figmaBoxes, figmaTurns, ctx);
       } catch (e) {
         if (!(e instanceof StopError)) throw e;
         ctx.log.step(`STOPPED: ${e.reason}`);
@@ -92,11 +111,12 @@ async function main(): Promise<void> {
           log: ctx.log,
           signal: ctx.signal,
           secrets: { forProject: async () => ctx.secrets },
-          design,
+          design: figma ?? machineFigma,
           git: git.provider,
           adapters: [composeAdapter],
           claude,
-          openFigmaFileKey: () => design.openFileKey(),
+          // A personal Figma box opens the job's own file; the machine's box has one fixed file.
+          openFigmaFileKey: figma ? undefined : () => machineFigma.openFileKey(),
           sandbox: new DockerSandbox({
             log: ctx.log,
             mask: ctx.mask,
@@ -133,12 +153,15 @@ async function main(): Promise<void> {
       console.log(`${signal}: stopping; running jobs go back to the queue`);
       void worker.stop();
       void claudeLogins.stop();
+      void figmaLogins.stop();
     });
   }
   await claudeLogins.start();
+  await figmaLogins.start();
   await worker.start();
   clearInterval(daily);
   await claudeLogins.stop();
+  await figmaLogins.stop();
   await sql.end();
 }
 

@@ -3,7 +3,7 @@
 #   cd <the folder you got>\v2
 #   powershell -ExecutionPolicy Bypass -File .\setup.ps1
 #
-# It checks the PC, asks for your Bitbucket app and Figma file, makes the private files,
+# It checks the PC, asks for your Bitbucket app, makes the private files,
 # writes v2\.env, then builds and starts everything. Safe to run again: it keeps what is already there
 # unless you type a new value. It never prints a secret.
 #
@@ -163,20 +163,7 @@ Step 'Claude'
 $claudeFile = Join-Path $uimHome 'claude-token'
 # Only jobs from the command line use this file, so it may be empty. Never overwrite one that is there.
 if (-not (Test-Path $claudeFile)) { Write-Private $claudeFile '' }
-Good 'Nothing to do now: you connect your own Claude on the website, on the Accounts page'
-
-# ---------------------------------------------------------------------------------------------------
-Step 'Figma file (README-setup.md, step 5)'
-
-Say "  The link of your project's whole design file, not of one screen (no node-id needed)."
-Say '  Open the file in your browser and copy its address: https://www.figma.com/design/<your file code>/<name>'
-Say '  Use a file you can EDIT: your own copy (Duplicate to drafts), not the original you can only view.'
-do {
-  $figma = Ask "  Paste the link of your project's whole Figma file" $old['FIGMA_FILE_URL']
-  $ok = $figma -match '^https://www\.figma\.com/(design|file)/[A-Za-z0-9]+'
-  if (-not $ok) { Warn 'That is not a Figma file link (https://www.figma.com/design/...).' }
-} until ($ok)
-$figma = ($figma -split '\?')[0]
+Good 'Nothing to do now: you connect your own Claude and Figma on the website, on the Accounts page'
 
 # ---------------------------------------------------------------------------------------------------
 Step 'Writing v2\.env'
@@ -187,7 +174,6 @@ $lines = @(
   '# Written by setup.ps1. Paths and settings only: secret values live in UIM_HOME.',
   "UIM_HOME=$uimHome",
   "CLAUDE_TOKEN_FILE=$($claudeFile -replace '\\', '/')",
-  "FIGMA_FILE_URL=$figma",
   "BITBUCKET_CLIENT_ID=$bbId",
   '# GitHub login is off on this machine.',
   'GITHUB_CLIENT_ID=',
@@ -196,7 +182,7 @@ $lines = @(
   "UIM_MIN_FREE_GB=$(if ($old['UIM_MIN_FREE_GB']) { $old['UIM_MIN_FREE_GB'] } else { 15 })"
 )
 # Keep any other setting a previous run or a person added.
-$known = 'UIM_HOME','CLAUDE_TOKEN_FILE','FIGMA_FILE_URL','BITBUCKET_CLIENT_ID','GITHUB_CLIENT_ID','UIM_SLOTS','UIM_MIN_FREE_GB'
+$known = 'UIM_HOME','CLAUDE_TOKEN_FILE','BITBUCKET_CLIENT_ID','GITHUB_CLIENT_ID','UIM_SLOTS','UIM_MIN_FREE_GB'
 foreach ($k in $old.Keys) { if ($known -notcontains $k) { $lines += "$k=$($old[$k])" } }
 [IO.File]::WriteAllLines($envFile, $lines)
 Good 'Wrote v2\.env'
@@ -223,25 +209,6 @@ for ($i = 0; $i -lt 60 -and -not $up; $i++) {
 if (-not $up) { Stop-Setup 'The website did not answer on http://localhost:3000. Run: docker compose logs web worker' }
 Good 'Everything is running'
 
-Step 'Last step: sign in to Figma (only the first time)'
-Say '  A page opens with the Figma app inside. Sign in there, like on any PC.'
-Say '  Then leave it: the design file and the plugin open by themselves in 1-2 minutes.'
-Start-Process 'http://localhost:6080/vnc.html?autoconnect=1&reconnect=1&view_only=0&resize=scale'
-Say '  Waiting for Figma (up to 15 minutes)...'
-
-$last = ''; $ready = $false
-for ($i = 0; $i -lt 180 -and -not $ready; $i++) {
-  # Only the lines that start with a time are Figma's status; other programs write there too.
-  $line = "$(docker compose logs figma --tail 50 --no-color --no-log-prefix | Where-Object { $_ -match '^\d\d:\d\d:\d\d ' } | Select-Object -Last 1)".Trim()
-  if ($line -match 'READY$') { $ready = $true; break }
-  if ($line -ne $last) { Say "    $line"; $last = $line }
-  Start-Sleep -Seconds 5
-}
-if (-not $ready) {
-  Stop-Setup 'Figma is not ready yet. Everything else is running. See README-setup.md, "When something fails", then run this again.'
-}
-Good 'Figma is ready'
-
 Step 'All done'
-Say '  Opening http://localhost:3000. Press "Continue with Bitbucket" and build your first screen.'
+Say '  Opening http://localhost:3000. Press "Continue with Bitbucket", then connect Claude and Figma under Accounts.'
 Start-Process 'http://localhost:3000'

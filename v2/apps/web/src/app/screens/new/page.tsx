@@ -1,5 +1,6 @@
 import Link from 'next/link';
 import { hasClaude } from '@/lib/claude';
+import { hasFigma } from '@/lib/figma';
 import { machine } from '@/lib/server';
 import { requireUser } from '@/lib/session';
 import { Card, ProviderTag, button } from '@/lib/ui';
@@ -27,14 +28,16 @@ export default async function NewScreen({ searchParams }: { searchParams: Promis
     );
   }
 
-  if (!(await hasClaude(user.id))) {
+  const [claude, figma] = await Promise.all([hasClaude(user.id), hasFigma(user.id)]);
+  if (!claude || !figma) {
+    const missing = [!claude && 'Claude', !figma && 'Figma'].filter(Boolean).join(' and ');
     return (
       <Card title="New screen">
         <p className="mb-3 text-sm text-slate-600">
-          Connect Claude first: your screens are built with your own Claude subscription.
+          Connect {missing} first: your screens are built with your own accounts.
         </p>
         <Link href="/accounts" className={button}>
-          Connect Claude
+          Connect {missing}
         </Link>
       </Card>
     );

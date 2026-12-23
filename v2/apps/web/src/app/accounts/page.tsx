@@ -17,7 +17,7 @@ export default async function Accounts({ searchParams }: { searchParams: Promise
   const [linked, claude, figma] = await Promise.all([
     linkedAccounts(m.sql, user.id),
     claudeView(user.id),
-    figmaView(),
+    figmaView(user.id),
   ]);
   return (
     <Card title="Connected accounts">

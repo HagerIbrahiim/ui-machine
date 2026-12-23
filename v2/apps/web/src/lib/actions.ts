@@ -7,14 +7,18 @@ import type { JobRequest } from '@uim/core';
 import type { ProviderId } from '@uim/providers';
 import {
   cancelClaudeLogin,
+  cancelFigmaLogin,
   disconnectClaude,
+  disconnectFigma,
   enqueue,
   newJobId,
   requestCancel,
   sendClaudeCode,
   startClaudeLogin,
+  startFigmaLogin,
 } from '@uim/store';
 import { requireClaude } from './claude';
+import { requireFigma } from './figma';
 import { readClaudeCode } from './claude-code';
 import { FINISHED, OPEN_JOBS_PER_USER, jobForUser, openJobs } from './jobs';
 import { checkNewScreen } from './new-screen';
@@ -81,6 +85,28 @@ export async function disconnectOwnClaude() {
   );
 }
 
+/** Starts a sign-in to the person's own Figma. The worker opens it; the Accounts page shows its screen. */
+export async function connectFigma() {
+  const user = await requireUser();
+  await startFigmaLogin(machine().sql, user.id);
+  back('/accounts');
+}
+
+export async function cancelFigma() {
+  const user = await requireUser();
+  await cancelFigmaLogin(machine().sql, user.id);
+  back('/accounts');
+}
+
+export async function disconnectOwnFigma() {
+  const user = await requireUser();
+  const ok = await disconnectFigma(machine().sql, user.id);
+  back(
+    '/accounts',
+    ok ? undefined : 'A screen is being built with this Figma. Wait for it to end, or cancel it.',
+  );
+}
+
 export async function addProject(formData: FormData) {
   const user = await requireUser();
   let id: number | null = null;
@@ -144,6 +170,7 @@ export async function createScreen(_prev: NewScreenState, formData: FormData): P
     // Asked from GitHub/Bitbucket now, not from the cache: only people who can push to the repo may queue a job.
     const project = await m.access.requireWriter(user.id, v.projectId);
     await requireClaude(user.id);
+    await requireFigma(user.id);
     if (!(await m.access.branchExists(user.id, project.id, v.base)))
       return { error: `Branch "${v.base}" is not on ${project.repo}. Pick one from the list.` };
     if ((await openJobs(user.id)) >= OPEN_JOBS_PER_USER) return { error: TOO_MANY };
@@ -201,6 +228,7 @@ export async function runAgain(id: string): Promise<void> {
     if (!FINISHED.includes(job.status)) throw new NotAllowed('This screen is still waiting or running.');
     await machine().access.requireWriter(user.id, project.id);
     await requireClaude(user.id);
+    await requireFigma(user.id);
     if ((await openJobs(user.id)) >= OPEN_JOBS_PER_USER) throw new NotAllowed(TOO_MANY);
     const request: JobRequest = { ...job.request, id: newJobId(), requester: user.name };
     await enqueue(machine().sql, {

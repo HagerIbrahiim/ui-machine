@@ -8,14 +8,20 @@
 #                     docker compose run --rm -it cli secrets set /repos/repo.git AUTH_TOKEN
 name: uim
 services:
+  # The machine's own Figma, only for jobs from the command line: docker compose --profile figma up -d figma
+  # Website jobs use each person's own Figma; the worker starts those boxes from the same image.
   figma:
+    profiles: [figma, images]
     build: { context: .., dockerfile: v2/images/figma/Dockerfile }
     image: uim-figma
     shm_size: 1g
     mem_limit: 4g
     ulimits: { core: 1 }
     ports: ['${FIGMA_SCREEN:-127.0.0.1:6080}:6080']
-    environment: { FIGMA_FILE_URL: '${FIGMA_FILE_URL}' }
+    environment:
+      FIGMA_FILE_URL: '${FIGMA_FILE_URL:-}'
+      # Only this PC can open the screen.
+      VNC_PASSWORD: '${FIGMA_SCREEN_PASSWORD:-figma}'
     volumes: ['figma-login:/home/app/.config']
     restart: unless-stopped
 
@@ -61,6 +67,11 @@ services:
       # Each person's own Claude login, one volume per person.
       UIM_CLAUDE_VOLUME_PREFIX: ${UIM_NAME:-uim}-claude-
       UIM_GRADLE_RO_CACHE: '${GRADLE_CACHE:-}'
+      # Each person's own Figma login, one volume per person. A box runs only while it is needed.
+      UIM_FIGMA_VOLUME_PREFIX: ${UIM_NAME:-uim}-figma-p-
+      # Figma apps reading designs at once. Each needs about 2.5 GB of memory.
+      UIM_FIGMA_AT_ONCE: '${UIM_FIGMA_AT_ONCE:-1}'
+      # The machine's own Figma box, for jobs from the command line.
       UIM_FIGMA_BOX_URL: http://figma:7080
       UIM_SELF_CONTAINER: ${UIM_NAME:-uim}-worker
       UIM_SLOTS: '${UIM_SLOTS:-2}'
@@ -102,9 +113,6 @@ services:
       GITHUB_CLIENT_SECRET_FILE: /run/secrets/github-client-secret
       BITBUCKET_CLIENT_ID: '${BITBUCKET_CLIENT_ID:-}'
       BITBUCKET_CLIENT_SECRET_FILE: /run/secrets/bitbucket-client-secret
-      # Whether Figma is signed in, and the screen where a person signs in to it.
-      UIM_FIGMA_BOX_URL: http://figma:7080
-      UIM_FIGMA_SCREEN_URL: '${FIGMA_SCREEN_URL:-http://localhost:6080}'
       # The job pictures (Figma next to the app) shown on the progress page.
       UIM_JOBS_ROOT: /jobs
     secrets: [db-password, secrets-key, github-client-secret, bitbucket-client-secret]
@@ -144,7 +152,7 @@ secrets:
   bitbucket-client-secret: { file: '${UIM_HOME}/bitbucket-client-secret' }
 
 volumes:
-  # The Figma login. Kept across restarts and rebuilds; deleting it means signing in again.
+  # The machine's own Figma login. Kept across restarts and rebuilds; deleting it means signing in again.
   figma-login: { name: '${UIM_FIGMA_LOGIN_VOLUME:-${UIM_NAME:-uim}-figma-login}' }
   uim-db: { name: '${UIM_NAME:-uim}-db' }
   uim-jobs: { name: '${UIM_NAME:-uim}-jobs' }

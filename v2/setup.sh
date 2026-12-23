@@ -80,27 +80,14 @@ claude_file=$home/claude-token
 good 'Nothing to do now: you connect your own Claude on the website, on the Accounts page'
 
 # ----------------------------------------------------------------------------------------------------
-step 'Figma file (README-setup-linux.md, step 5)'
-
-say "The link of your project's whole design file, not of one screen (no node-id needed)."
-say 'Open the file in your browser and copy its address: https://www.figma.com/design/<your file code>/<name>'
-say 'Use a file you can EDIT: your own copy (Duplicate to drafts), not the original you can only view.'
-while :; do
-  ask "Paste the link of your project's whole Figma file" "$(old FIGMA_FILE_URL)"; figma=${REPLY%%\?*}
-  [[ $figma =~ ^https://www\.figma\.com/(design|file)/[A-Za-z0-9]+ ]] && break
-  warn 'That is not a Figma file link (https://www.figma.com/design/...).'
-done
-
-# ----------------------------------------------------------------------------------------------------
 step 'Writing v2/.env'
 
 slots=$(old UIM_SLOTS); min_free=$(old UIM_MIN_FREE_GB)
-known='UIM_HOME|CLAUDE_TOKEN_FILE|FIGMA_FILE_URL|BITBUCKET_CLIENT_ID|GITHUB_CLIENT_ID|UIM_SLOTS|UIM_MIN_FREE_GB|UIM_USER_ID|UIM_GROUP_ID'
+known='UIM_HOME|CLAUDE_TOKEN_FILE|BITBUCKET_CLIENT_ID|GITHUB_CLIENT_ID|UIM_SLOTS|UIM_MIN_FREE_GB|UIM_USER_ID|UIM_GROUP_ID'
 {
   echo '# Written by setup.sh. Paths and settings only: secret values live in UIM_HOME.'
   echo "UIM_HOME=$home"
   echo "CLAUDE_TOKEN_FILE=$claude_file"
-  echo "FIGMA_FILE_URL=$figma"
   echo "BITBUCKET_CLIENT_ID=$bitbucket_id"
   echo '# GitHub login is off on this machine.'
   echo 'GITHUB_CLIENT_ID='
@@ -134,21 +121,6 @@ done
 [ -n "$up" ] || stop 'The website did not answer on http://localhost:3000. Run: docker compose logs web worker'
 good 'Everything is running'
 
-step 'Last step: sign in to Figma (only the first time)'
-say 'Sign in on the page that opens, then leave it. The design file and the plugin open by themselves.'
-open_page 'http://localhost:6080/vnc.html?autoconnect=1&reconnect=1&view_only=0&resize=scale'
-say 'Waiting for Figma (up to 15 minutes)...'
-last=; ready=
-for _ in $(seq 180); do
-  # Only the lines that start with a time are Figma's status; other programs write there too.
-  line=$(docker compose logs figma --tail 50 --no-color --no-log-prefix 2>/dev/null | grep -E '^[0-9]{2}:[0-9]{2}:[0-9]{2} ' | tail -1 || true)
-  if [[ $line == *READY ]]; then ready=1; break; fi
-  if [ "$line" != "$last" ]; then say "  $line"; last=$line; fi
-  sleep 5
-done
-[ -n "$ready" ] || stop 'Figma is not ready yet. Everything else is running. See README-setup-linux.md, "When something fails", then run this again.'
-good 'Figma is ready'
-
 step 'All done'
-say 'Press "Continue with Bitbucket" and build your first screen.'
+say 'Press "Continue with Bitbucket", then connect Claude and Figma under Accounts.'
 open_page http://localhost:3000

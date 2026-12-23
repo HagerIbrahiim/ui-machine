@@ -84,15 +84,13 @@ the design file, make a copy:
 
 1. Open your project's design file in the browser.
 2. Click the **file name** at the top, then press **Duplicate to drafts**.
-3. Open the copy from your **Drafts** in Figma. Its name ends with `(Copy)`.
-4. Copy the address of **the copy** from the browser. You paste it in step 6.
+3. Find the copy in your **Drafts** in Figma. Its name ends with `(Copy)`. You take the frame links from it in step 7.
 
-**You can already edit the file?** Skip the copy and use the file's own address.
+**You can already edit the file?** Skip the copy and use the file itself.
 
 **You don't see Duplicate to drafts?** The owner blocked copying. Ask them for **edit** access.
 
-The copy does not follow later design changes. When the design changes, make a new copy, run the setup again, and paste the
-new address.
+The copy does not follow later design changes. When the design changes, make a new copy and take the links from it.
 
 ## Step 6: Run the setup
 
@@ -108,29 +106,21 @@ It asks for:
 |---|---|
 | Client ID | Copy the **Client ID** that Bitbucket generated at the end of step 4 |
 | Secret | Copy the **Secret** from the same page. Nothing shows while you paste: just press Enter |
-| Link of your project's whole Figma file | The address of **your copy** from step 5. It is the whole file, not one screen (you can delete `?node-id=...` and what follows) |
 
 Then it builds everything: **20 to 40 minutes** the first time. Leave it open.
 
-## Step 7: Sign in to Figma
-
-A page with Figma opens by itself. It shows a small screen running inside Docker.
-
-1. Press **Log in with browser**. Firefox opens in the same page.
-2. If you see **Welcome to Firefox**, press **Continue**. Then sign in with the Figma account that has your copy from step 5.
-3. If it asks to open the Figma app, allow it. Then leave the page.
-
-Nothing happens when you click? Open this link instead: <http://localhost:6080/vnc.html?autoconnect=1&reconnect=1&view_only=0&resize=scale>
-
 When the script says **All done**, the website opens.
 
-## Step 8: Build your first screen
+## Step 7: Build your first screen
 
 1. Open <http://localhost:3000> and press **Continue with Bitbucket**.
 2. Press **Accounts**, then **Connect** next to Claude. In the window that opens, press **Accept** and copy the code. Close it and press **Ctrl+V**.
    Your screens count in **your own** Claude usage. You do this again about once a month: the page tells you when.
-3. Press **Add project** and pick your repo.
-4. Open the project > **Build values** and add the private values your project needs to build. Your own copy of the
+3. On the same page, press **Connect** next to Figma. In the window that opens, press **Log in with browser** and sign in
+   with the account that has your copy from step 5. If you see **Welcome to Firefox**, press **Continue**. If it asks to
+   open the Figma app, allow it. The window closes by itself.
+4. Press **Add project** and pick your repo.
+5. Open the project > **Build values** and add the private values your project needs to build. Your own copy of the
    project already has them, in the file `local.properties`. For **Mobil Care**, add these three:
 
    | Name to type | Copy its value from this line of `local.properties` | Tick "Not secret"? |
@@ -142,7 +132,7 @@ When the script says **All done**, the website opens.
    Type the names in **capital letters**, exactly as in the first column. `authToken` does not work, `AUTH_TOKEN` does.
    Copy only what comes after the `=`. Only an **admin** of the repo on Bitbucket can add them.
 
-5. Press **New screen** and fill in:
+6. Press **New screen** and fill in:
 
    | Field | Value |
    |---|---|
@@ -152,7 +142,7 @@ When the script says **All done**, the website opens.
    | Screen name | For example `Reward Screen` |
    | Module | For example `common` or `common:ui` |
 
-6. Press **Build**. At the end you get the pull request link.
+7. Press **Build**. At the end you get the pull request link.
 
 ---
 
@@ -162,7 +152,6 @@ When the script says **All done**, the website opens.
 |---|---|
 | Start | It starts with the PC. Open <http://localhost:3000> |
 | Stop | In the `v2` folder: `docker compose stop` (start again: `docker compose up -d`) |
-| Change the Figma file | Run the setup again. Press Enter to keep the other answers |
 | Update | In the `v2` folder, run the three commands below |
 
 ```bash
@@ -185,14 +174,13 @@ If the setup stops, fix the problem and run it again. It keeps your answers.
 |---|---|
 | `Docker is not running` | Run `sudo systemctl enable --now docker`, then the setup again |
 | `Your user may not use Docker yet` | Do the second command of step 1, then restart the PC |
-| `LOGIN NEEDED` or `Figma is not ready` | Website > **Accounts** > **Connect** next to Figma, then sign in |
-| `plugin did not connect` | Check that the setup has the link of **your copy** (step 5), then run `docker compose restart figma` |
-| `this link is from another Figma file` | Copy the frame link from **your copy** (step 5), not from the original file |
+| `Figma asks you to sign in again` | Website > **Accounts** > **Connect again** next to Figma, then **Run again** |
+| `Figma could not open this file with your account` | Use a file you can **edit**, or your own copy (step 5). Press **New screen** and paste links from that file |
 | `Component set for node has existing errors` | A component in the design is broken. In your copy, right-click it > **Detach instance**, then **Run again**. [More](../docs/figma-component-error.md) |
 | Bitbucket error or `401` | Website > **Accounts** > disconnect Bitbucket, then connect it again |
 | `You can read ... but not push to it` | Ask for write access to the repo |
 | `low disk` | Free some space on the disk |
-| `the project does not build before any change` | Open the job's logs. `Could not resolve com.trianglz...` means a build value is missing or wrong: check step 8, point 3, then press **Run again** |
+| `the project does not build before any change` | Open the job's logs. `Could not resolve com.trianglz...` means a build value is missing or wrong: check step 7, point 5, then press **Run again** |
 | A build is killed or very slow | Close other programs. Builds need a lot of memory |
 
 Still stuck? Send the job's logs. **Never send** the files in `~/.uim`: they are your secrets.

@@ -21,6 +21,16 @@ async function state() {
 }
 const ready = async () => (await state()) === 'READY';
 
+/** The same in one word, for the worker. */
+function phase(now) {
+  if (now === 'READY') return 'ready';
+  if (now === 'SIGNED IN') return 'signed-in';
+  if (now === 'saving the login') return 'saving';
+  if (now.startsWith('LOGIN')) return 'login';
+  if (now.startsWith('FAILED')) return 'failed';
+  return 'starting';
+}
+
 function run(cmd, args, cwd) {
   return new Promise((resolve) => {
     const c = spawn(cmd, args, { cwd });
@@ -42,8 +52,7 @@ const serial = (fn) => {
 
 async function exportFrames(figmaUrl, nodeIds) {
   for (let i = 0; i < 120 && !(await ready()); i++) await sleep(5000);
-  if (!(await ready()))
-    throw new Error('Figma is not ready. Check it on the Accounts page, then run this again.');
+  if (!(await ready())) throw new Error('Figma is not ready (not logged in, or still starting).');
   const dir = await mkdtemp(join(tmpdir(), 'export-'));
   for (const id of nodeIds) {
     const u = new URL(figmaUrl);
@@ -71,10 +80,7 @@ createServer(async (req, res) => {
   };
   if (req.method === 'GET' && req.url === '/status') {
     res.writeHead(200, { 'content-type': 'application/json' });
-    const now = await state();
-    return res.end(
-      JSON.stringify({ ready: now === 'READY', needsLogin: now.startsWith('LOGIN'), fileKey: FILE_KEY }),
-    );
+    return res.end(JSON.stringify({ phase: phase(await state()), fileKey: FILE_KEY }));
   }
   if (req.method !== 'POST' || req.url !== '/export') return fail(404, 'not found');
   let body = '';

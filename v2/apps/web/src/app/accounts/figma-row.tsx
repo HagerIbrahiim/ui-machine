@@ -1,75 +1,116 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef } from 'react';
 import { useRouter } from 'next/navigation';
+import { cancelFigma, connectFigma, disconnectOwnFigma } from '@/lib/actions';
 import type { FigmaView } from '@/lib/figma';
 import { button } from '@/lib/ui';
 
+const quiet = 'text-sm text-slate-500 hover:text-red-700';
+
 /**
- * Figma on the Accounts page. The person signs in on Figma's own page, inside the Figma box, shown in a small
- * window. That window closes by itself once the box is signed in.
+ * Figma on the Accounts page. Connect opens a small window with the person's own Figma app, where they sign in on
+ * Figma's own page. The window closes by itself once Figma is signed in.
  */
 export function FigmaRow({ figma }: { figma: FigmaView }) {
   const router = useRouter();
-  const { state, screenUrl } = figma;
+  const { login } = figma;
+  const open = !!login && login.state !== 'failed';
+  const screen = login?.state === 'waiting' ? login.screen : null;
   const popup = useRef<Window | null>(null);
-  const [blocked, setBlocked] = useState(false);
 
-  const connect = () => {
+  // Opened in the click itself, or the browser blocks it. The screen comes a few seconds later.
+  const openPopup = (address = '') => {
     const left = Math.max(0, window.screenX + (window.outerWidth - 1200) / 2);
-    popup.current = window.open(screenUrl, 'uim-figma', `popup,width=1200,height=800,left=${left},top=60`);
-    setBlocked(!popup.current);
+    popup.current = window.open(address, 'uim-figma', `popup,width=1200,height=790,left=${left},top=60`);
+    if (popup.current && !address) {
+      popup.current.document.title = 'Figma';
+      popup.current.document.body.textContent = 'Opening Figma… This takes about 30 seconds.';
+    }
+    return popup.current;
   };
 
-  // Signed in: the box now opens the design file by itself.
   useEffect(() => {
-    if (state !== 'starting' && state !== 'ready') return;
-    popup.current?.close();
-    popup.current = null;
-  }, [state]);
+    if (screen && popup.current && !popup.current.closed) popup.current.location.replace(screen);
+  }, [screen]);
+
+  // Signed in, failed or cancelled: the window has nothing more to show.
+  const needed = login?.state === 'starting' || login?.state === 'waiting';
+  const wasNeeded = useRef(false);
+  useEffect(() => {
+    if (wasNeeded.current && !needed) popup.current?.close();
+    wasNeeded.current = needed;
+  }, [needed]);
 
   useEffect(() => {
-    if (state === 'ready') return;
-    const t = setInterval(() => router.refresh(), 3000);
+    if (!open) return;
+    const t = setInterval(() => router.refresh(), 1000);
     return () => clearInterval(t);
-  }, [state, router]);
+  }, [open, router]);
 
   return (
     <li className="py-3">
       <div className="flex items-center justify-between">
         <span className="font-medium">Figma</span>
-        <span role="status" className="text-sm">
-          {state === 'ready' && <span className="text-green-700">Connected</span>}
-          {state === 'starting' && <span className="text-slate-600">Opening the design file…</span>}
-          {state === 'off' && <span className="text-red-700">Figma is not running</span>}
-          {state === 'login' && (
-            <button type="button" onClick={connect} className={button}>
-              Connect
-            </button>
+        <span className="flex items-center gap-3 text-sm">
+          {figma.connected && !figma.refused && <span className="text-green-700">Connected</span>}
+          {figma.refused && <span className="text-red-700">Figma signed you out</span>}
+          {!open && (!figma.connected || figma.refused) && (
+            <form action={connectFigma} onSubmit={() => openPopup()}>
+              <button className={button}>{figma.connected ? 'Connect again' : 'Connect'}</button>
+            </form>
+          )}
+          {!open && figma.connected && (
+            <form action={disconnectOwnFigma}>
+              <button className={quiet}>Disconnect</button>
+            </form>
           )}
         </span>
       </div>
-      {state === 'login' && (
+
+      {!figma.connected && !open && (
         <p className="mt-1 text-sm text-slate-600">
-          In the window, press <b>Log in with browser</b> and sign in. It closes by itself. Every screen built
-          on this machine uses this Figma account.
+          Your designs are read with your own Figma account. Use files you can edit, or your own copy.
         </p>
       )}
-      {state === 'login' && blocked && (
-        <p role="alert" className="mt-1 text-sm">
-          Your browser blocked the window.{' '}
-          <a
-            href={screenUrl}
-            target="_blank"
-            rel="noreferrer"
-            className="font-medium text-blue-700 hover:underline"
-          >
-            Open Figma
-          </a>
+      {login?.state === 'failed' && (
+        <p role="alert" className="mt-2 text-sm text-red-700">
+          {login.error}
         </p>
       )}
-      {state === 'starting' && (
-        <p className="mt-1 text-sm text-slate-600">This takes 1-2 minutes. You can leave this page.</p>
+
+      {open && (
+        <div className="mt-3 rounded-md border border-slate-200 bg-slate-50 p-4 text-sm">
+          {login.state === 'starting' && <p role="status">Opening Figma…</p>}
+          {login.state === 'saving' && <p role="status">Signed in. Saving your login…</p>}
+          {screen && (
+            <>
+              <p>
+                In the Figma window, press <b>Log in with browser</b> and sign in. The window closes by
+                itself.
+              </p>
+              <p className="mt-2 text-slate-600">
+                No window?{' '}
+                <a
+                  href={screen}
+                  target="_blank"
+                  rel="noreferrer"
+                  onClick={(e) => {
+                    if (openPopup(screen)) e.preventDefault(); // blocked: the link opens a normal tab
+                  }}
+                  className="font-medium text-blue-700 hover:underline"
+                >
+                  Open Figma
+                </a>
+              </p>
+            </>
+          )}
+          {login.state !== 'saving' && (
+            <form action={cancelFigma} className="mt-3">
+              <button className={quiet}>Cancel</button>
+            </form>
+          )}
+        </div>
       )}
     </li>
   );
