@@ -102,6 +102,9 @@ services:
       GITHUB_CLIENT_SECRET_FILE: /run/secrets/github-client-secret
       BITBUCKET_CLIENT_ID: '${BITBUCKET_CLIENT_ID:-}'
       BITBUCKET_CLIENT_SECRET_FILE: /run/secrets/bitbucket-client-secret
+      # Whether Figma is signed in, and the screen where a person signs in to it.
+      UIM_FIGMA_BOX_URL: http://figma:7080
+      UIM_FIGMA_SCREEN_URL: '${FIGMA_SCREEN_URL:-http://localhost:6080}'
       # The job pictures (Figma next to the app) shown on the progress page.
       UIM_JOBS_ROOT: /jobs
     secrets: [db-password, secrets-key, github-client-secret, bitbucket-client-secret]

@@ -11,13 +11,15 @@ const FILE_KEY =
   /figma\.com\/(?:design|file)\/([A-Za-z0-9]+)/.exec(process.env.FIGMA_FILE_URL ?? '')?.[1] ?? null;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-async function ready() {
+/** What start.sh is doing now. */
+async function state() {
   try {
-    return (await readFile('/tmp/state', 'utf8')).trim() === 'READY';
+    return (await readFile('/tmp/state', 'utf8')).trim();
   } catch {
-    return false;
+    return '';
   }
 }
+const ready = async () => (await state()) === 'READY';
 
 function run(cmd, args, cwd) {
   return new Promise((resolve) => {
@@ -40,7 +42,8 @@ const serial = (fn) => {
 
 async function exportFrames(figmaUrl, nodeIds) {
   for (let i = 0; i < 120 && !(await ready()); i++) await sleep(5000);
-  if (!(await ready())) throw new Error('Figma is not ready (not logged in, or still starting).');
+  if (!(await ready()))
+    throw new Error('Figma is not ready. Check it on the Accounts page, then run this again.');
   const dir = await mkdtemp(join(tmpdir(), 'export-'));
   for (const id of nodeIds) {
     const u = new URL(figmaUrl);
@@ -68,7 +71,10 @@ createServer(async (req, res) => {
   };
   if (req.method === 'GET' && req.url === '/status') {
     res.writeHead(200, { 'content-type': 'application/json' });
-    return res.end(JSON.stringify({ ready: await ready(), fileKey: FILE_KEY }));
+    const now = await state();
+    return res.end(
+      JSON.stringify({ ready: now === 'READY', needsLogin: now.startsWith('LOGIN'), fileKey: FILE_KEY }),
+    );
   }
   if (req.method !== 'POST' || req.url !== '/export') return fail(404, 'not found');
   let body = '';

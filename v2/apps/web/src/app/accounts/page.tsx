@@ -1,10 +1,12 @@
 import { linkedAccounts } from '@uim/auth';
 import { disconnectAccount } from '@/lib/actions';
 import { claudeView } from '@/lib/claude';
+import { figmaView } from '@/lib/figma';
 import { machine } from '@/lib/server';
 import { requireUser } from '@/lib/session';
 import { Card, ErrorNote, button } from '@/lib/ui';
 import { ClaudeRow } from './claude-row';
+import { FigmaRow } from './figma-row';
 
 export const dynamic = 'force-dynamic';
 
@@ -12,7 +14,11 @@ export default async function Accounts({ searchParams }: { searchParams: Promise
   const user = await requireUser();
   const { error } = await searchParams;
   const m = machine();
-  const [linked, claude] = await Promise.all([linkedAccounts(m.sql, user.id), claudeView(user.id)]);
+  const [linked, claude, figma] = await Promise.all([
+    linkedAccounts(m.sql, user.id),
+    claudeView(user.id),
+    figmaView(),
+  ]);
   return (
     <Card title="Connected accounts">
       <ErrorNote error={error} />
@@ -54,8 +60,9 @@ export default async function Accounts({ searchParams }: { searchParams: Promise
           );
         })}
         <ClaudeRow claude={claude} />
+        <FigmaRow figma={figma} />
         <li className="flex items-center justify-between py-3 text-slate-400">
-          <span>Figma, Slack</span>
+          <span>Slack</span>
           <span className="text-sm">later</span>
         </li>
       </ul>
