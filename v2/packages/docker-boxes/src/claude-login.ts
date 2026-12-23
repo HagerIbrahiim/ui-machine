@@ -83,12 +83,12 @@ export class ClaudeLoginBoxes {
         shown = true;
         void onLink(url);
       });
-      void code.then((c) => run.stdin.end(`${c}\n`)).catch(() => undefined);
+      // Never closed: closing it can close the whole connection, and Claude Code's last words with it.
+      void code.then((c) => run.stdin.write(`${c}\n`)).catch(() => undefined);
       const exit = await run.ended;
       if (signal.aborted) throw new ClaudeLoginFailed(String(signal.reason));
       if (exit !== 0) throw new ClaudeLoginFailed(loginFailure(run.output()));
       const status = await this.exec(box, ['claude', 'auth', 'status']);
-      status.stdin.end();
       await status.ended;
       const ok = loginStatus(status.output());
       if (!ok) throw new ClaudeLoginFailed(loginFailure(''));
@@ -113,7 +113,6 @@ export class ClaudeLoginBoxes {
       if (users.length > 0) continue;
       await this.withBox(space, AbortSignal.timeout(30_000), async (box) => {
         const out = await this.exec(box, ['claude', 'auth', 'logout']);
-        out.stdin.end();
         await out.ended;
       }).catch(() => undefined); // the login is deleted below in any case
       await this.docker.getVolume(Name).remove();
@@ -178,16 +177,18 @@ export class ClaudeLoginBoxes {
       sink as unknown as NodeJS.WritableStream,
       sink as unknown as NodeJS.WritableStream,
     );
-    const ended = new Promise<number>((resolve) => {
-      const done = () =>
-        void exec.inspect().then(
-          (i) => resolve(i.ExitCode ?? 1),
-          () => resolve(1), // the box was removed: cancelled, or out of time
-        );
-      stream.on('end', done);
-      stream.on('close', done);
-      stream.on('error', done);
-    });
+    // The exit code is asked for until the command has really ended: the stream can close a moment earlier.
+    const ended = (async () => {
+      await new Promise<void>((resolve) => {
+        for (const event of ['end', 'close', 'error']) stream.on(event, () => resolve());
+      });
+      for (;;) {
+        const i = await exec.inspect().catch(() => null);
+        if (!i) return 1; // the box was removed: cancelled, or out of time
+        if (!i.Running) return i.ExitCode ?? 1;
+        await new Promise((r) => setTimeout(r, 100));
+      }
+    })();
     return {
       stdin: stream,
       ended,
