@@ -10,6 +10,10 @@ RUN apt-get update && apt-get install -y --no-install-recommends python3-pil tin
 USER circleci
 RUN SDK=${ANDROID_HOME:-/home/circleci/android-sdk}; SM=$(command -v sdkmanager || ls $SDK/cmdline-tools/*/bin/sdkmanager | head -1); \
   (yes || true) | "$SM" --sdk_root="$SDK" "platforms;android-37.0" "cmake;3.22.1" "ndk;28.2.13676358" >/tmp/sdk.log 2>&1 || (tail -20 /tmp/sdk.log; exit 1)
+# The build tools current Android projects ask for. Without them Gradle downloads 64 MB again in every job,
+# because each job gets a fresh box. A project that needs another version still works, only slower.
+RUN SDK=${ANDROID_HOME:-/home/circleci/android-sdk}; SM=$(command -v sdkmanager || ls $SDK/cmdline-tools/*/bin/sdkmanager | head -1); \
+  (yes || true) | "$SM" --sdk_root="$SDK" "build-tools;36.0.0" >/tmp/sdk.log 2>&1 || (tail -20 /tmp/sdk.log; exit 1)
 USER root
 RUN apt-get update && apt-get install -y --no-install-recommends rsync xz-utils && rm -rf /var/lib/apt/lists/*
 ARG NODE_VERSION=22.15.1
