@@ -147,8 +147,9 @@ A repo with nothing added must work. Detection order:
 | Build/test variant | Gradle tasks (first debug unit-test task, e.g. `testStgDebugUnitTest`) | `config.yaml → testTask` |
 | App theme | Claude finds the app's theme wrapper in the code | `config.yaml → theme` |
 | Locale / direction | Figma texts (Arabic → RTL) | `config.yaml → locale` |
-| Figma value → app name map | Design Twin `map-bootstrap` + Claude, per job | `design-map.md` |
-| Coding rules | Repo's own `CLAUDE.md` and `.claude/skills` | `rules.md` (extra rules) |
+| Figma value → app name map | A script reads the names from the app's code, per job, for this screen's values only (`design/render/app-names.md`), and lists the shared composables (`app-components.md`) | `design-map.md` (rarely needed; a list kept by hand gets old) |
+| Coding rules | Repo's own `CLAUDE.md`, and the skills in `.claude/skills` whose description is about the stack (their full text goes into Claude's instructions; the others are named) | `rules.md` (extra rules), `config.yaml → skills` |
+| Code the team does not want | - | `config.yaml → avoid` (checked by a script after every render) |
 | Forbidden paths | Default: `**/*.gradle*`, `gradle/**`, `config/**`, `signing/**` | `config.yaml → forbidden` (can only add) |
 
 Folder format (all files optional):
@@ -157,7 +158,7 @@ Folder format (all files optional):
 .ui-machine/
   config.yaml      # validated against a JSON schema; invalid → stop
   rules.md         # extra rules for Claude, plain Markdown
-  design-map.md    # Figma value → app name, same format as the POC
+  design-map.md    # Figma value → app name; only for what the code cannot tell
 ```
 
 ```yaml
@@ -168,6 +169,9 @@ testTask: testStgDebugUnitTest
 theme: com.trianglz.core_compose.presentation.compose_ui.BaseTheme
 locale: ar
 forbidden: ["app/google-services.json"]
+skills: [our-ui-rules]   # optional: skills in .claude/skills Claude must always get
+avoid:                   # optional: text that must not be in new code, and what to use
+  - { text: 'painterResource(', use: 'use ImageFromRes' }
 ```
 
 ## 7. The Compose adapter
@@ -178,6 +182,15 @@ forbidden: ["app/google-services.json"]
   - `DesignTwinHarness.kt`: generic, shipped with the adapter.
   - `ProjectTheme.kt`: generated **per job** in `design/render/` (never committed). It wraps the content in the project's theme, from `config.yaml → theme` or found by Claude. Not found → plain `MaterialTheme`, flagged under "Decisions to review".
 - Multi-state: one render per state; each compared with its own frame.
+- **Where a rule lives** (so the instructions stay short and no rule is lost):
+
+| Kind of rule | Place |
+|---|---|
+| Clear yes or no (raw colour, very long file, forced direction, a team's `avoid` list) | A script: `code-check.ts`. Its findings come back with every `render`, and what is left goes in the PR |
+| A fact in the app's code (names of values, shared composables) | Read from the code per job: `app-names.ts`, `app-components.ts` |
+| Needs judgement | One of the four principles in `rules/compose.md` |
+| Needed only sometimes (a text taller than in Figma) | A tip printed by `render` when it happens |
+| About one team | That team's repo: `.claude/skills`, `.ui-machine/` |
 
 ## 8. Report and pull request
 

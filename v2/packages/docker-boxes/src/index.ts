@@ -37,6 +37,8 @@ export interface DockerSandboxOptions {
   /** Optional read-only shared Gradle dependency cache (host path or volume name). */
   gradleReadOnlyCache?: string;
   agentImage: string;
+  /** Claude model for `--model`. Empty: Claude Code's own default for the login. */
+  agentModel?: string;
   /** Long-lived proxy container that lets the agent reach only Anthropic. */
   egressContainer: string;
   egressPort: number;
@@ -235,6 +237,8 @@ export class DockerSandbox implements Sandbox {
       throw new Error('the build box did not start within 60 seconds');
     }
 
+    const modelArgs = o.agentModel ? ['--model', o.agentModel] : [];
+
     async function runAgent(prompt: string): Promise<AgentResult> {
       await writeFile(join(jobDir, 'prompt.md'), prompt);
       const exec = await agentContainer.exec({
@@ -246,6 +250,7 @@ export class DockerSandbox implements Sandbox {
           'stream-json',
           '--verbose',
           '--strict-mcp-config',
+          ...modelArgs,
           '--permission-mode',
           'acceptEdits',
           '--add-dir',
@@ -359,7 +364,7 @@ function describeEvent(line: string): string | null {
         .map((c) => {
           if (c.type === 'text' && c.text) return `claude: ${c.text.trim().slice(0, 300)}`;
           if (c.type === 'tool_use') {
-            const arg = c.input?.command ?? c.input?.file_path ?? c.input?.pattern ?? '';
+            const arg = c.input?.command ?? c.input?.file_path ?? c.input?.pattern ?? c.input?.skill ?? '';
             return `claude → ${c.name} ${String(arg).slice(0, 200)}`;
           }
           return '';

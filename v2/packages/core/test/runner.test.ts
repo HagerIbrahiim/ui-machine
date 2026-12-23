@@ -99,7 +99,7 @@ function setup(
                 sideBySidePng: `${f.state}/side-by-side.png`,
               };
             });
-            return { ok: true, states, log: '' };
+            return { ok: true, states, log: '', review: ['Screen.kt:3 - a colour value'], tips: ['only for Claude'] };
           },
           runAgent: async (prompt) => {
             prompts.push(prompt);
@@ -164,6 +164,27 @@ describe('runJob', () => {
     expect(h.logs.join('\n')).toMatch(
       /WARNING: Claude changed the machine's measuring files.*design\/export\/1_2\.json/,
     );
+  });
+
+  it('shows in the PR what the code check still finds, without the tips for Claude', async () => {
+    const h = setup();
+    await runJob(request(), h.deps);
+    expect(h.prs[0]!.body).toContain('- Screen.kt:3 - a colour value');
+    expect(h.prs[0]!.body).not.toContain('only for Claude');
+  });
+
+  it("gives Claude the full text of the repo's skill for the stack and logs it", async () => {
+    const h = setup({
+      files: {
+        'fake-stack': '',
+        'common/A.txt': 'a',
+        '.claude/skills/our-ui/SKILL.md': '---\ndescription: fake-ui screens\n---\nNever use raw colours.',
+      },
+      adapter: { skillTopic: /fake-ui/ },
+    });
+    expect((await runJob(request({ module: 'common' }), h.deps)).status).toBe('done');
+    expect(h.prompts[0]).toContain('Never use raw colours.');
+    expect(h.logs.join('\n')).toContain('skills Claude gets in full: our-ui');
   });
 
   it("keeps Claude's edits to the files it is told to edit", async () => {
@@ -342,7 +363,7 @@ describe('runJob', () => {
       expect(result.reason).toBe('the change contains a Claude login or key, so nothing was pushed.');
       expect(sh(h.remote, 'branch', '--list', 'ui-machine/*')).toBe('');
     }
-  });
+  }, 20_000); // three whole jobs
 
   it('stops when the link is from another Figma file than the open one', async () => {
     const h = setup();

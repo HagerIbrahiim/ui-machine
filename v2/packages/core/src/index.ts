@@ -12,3 +12,4 @@ export * from './runner.ts';
 export * from './side-by-side.ts';
 export * from './contract.ts';
 export * from './scratch.ts';
+export * from './skills.ts';

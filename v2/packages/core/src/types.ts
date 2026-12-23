@@ -85,7 +85,15 @@ export interface StateMeasure {
 }
 
 export type RenderOutcome =
-  | { ok: true; states: StateMeasure[]; log: string }
+  | {
+      ok: true;
+      states: StateMeasure[];
+      log: string;
+      /** Clear mistakes in the new code, found by the adapter without Claude. Shown to Claude and in the PR. */
+      review?: string[];
+      /** How to fix something this render showed. Only for Claude. */
+      tips?: string[];
+    }
   | { ok: false; kind: 'build-failed' | 'draw-failed' | 'compare-failed'; log: string };
 
 // ---------------------------------------------------------------- adapters
@@ -97,6 +105,8 @@ export interface ProjectInfo {
   locale: string | null;
   testTask: string | null;
   theme: string | null;
+  /** Text the team does not want in new code (`avoid:` in the project's config). */
+  avoid?: Array<{ text: string; use: string }>;
 }
 
 export interface Adapter {
@@ -106,6 +116,8 @@ export interface Adapter {
   readonly buildImage: string;
   /** Paths the agent must never change, on top of the project's own list. */
   readonly forbiddenDefaults: readonly string[];
+  /** Tells from a skill's name and description that it is about this UI stack. Never a project's own name. */
+  readonly skillTopic?: RegExp;
   detect(repoDir: string): Promise<boolean>;
   listModules(repoDir: string): Promise<string[]>;
   defaultModule(modules: string[]): string | undefined;

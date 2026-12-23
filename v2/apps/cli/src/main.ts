@@ -134,6 +134,7 @@ async function runNow(argv: string[]): Promise<number> {
         gradleVolume: env('UIM_GRADLE_VOLUME', 'uim-gradle-w1'),
         gradleReadOnlyCache: process.env.UIM_GRADLE_RO_CACHE || undefined,
         agentImage: env('UIM_AGENT_IMAGE', 'uim-agent'),
+        agentModel: process.env.UIM_CLAUDE_MODEL || undefined,
         egressContainer: env('UIM_EGRESS_CONTAINER', 'uim-egress'),
         egressPort: Number(env('UIM_EGRESS_PORT', '3128')),
         selfContainer: process.env.UIM_SELF_CONTAINER || hostname(),

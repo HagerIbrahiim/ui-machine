@@ -18,15 +18,22 @@ import {
   type StateMeasure,
 } from '@uim/core';
 import {
+  builtPhoneChrome,
+  fontDeltas,
   iconSizeDeltas,
   textFitDeltas,
   rawToMeasured,
   type Expected,
   type RawDump,
   type Screen,
+  type ScreenNode,
 } from './raw-to-measured.ts';
+import { appHasFonts } from './app-fonts.ts';
+import { appNames, type AppSize } from './app-names.ts';
 import { findAppTheme, themeProblem, type AppTheme } from './app-theme.ts';
+import { codeFindings } from './code-check.ts';
 import { RENDER_DIR, type RenderJob } from './render-files.ts';
+import { readSources } from './sources.ts';
 
 export interface ComposeBuildOptions {
   sharedRepo?: string;
@@ -45,6 +52,14 @@ export interface ComposeBuildOptions {
     opts: { cwd: string; env: NodeJS.ProcessEnv },
   ) => Promise<{ code: number; output: string }>;
 }
+
+/** Told only when a text comes out taller than in Figma: most screens never need it. */
+export const LINE_HEIGHT_TIP =
+  'A text is taller than the line height Figma gives it, because a font can be taller than its line. For these texts ' +
+  '(not for texts whose line height is `auto` in Figma) set `lineHeight` together with ' +
+  '`lineHeightStyle = LineHeightStyle(LineHeightStyle.Alignment.Center, LineHeightStyle.Trim.Both, ' +
+  "LineHeightStyle.Mode.Tight)`. If the repo's Compose has no `Mode.Tight` (it came with Compose BOM 2026.05), do " +
+  'not work around it: say under "Decisions to review" that the base branch needs a newer Compose.';
 
 const RENDER_TEST = 'uimachine.render.UiRenderTest';
 
@@ -97,6 +112,9 @@ export function composeBuildRunner(o: ComposeBuildOptions = {}): BuildRunner {
   // Robolectric needs a recent JDK to draw recent Android versions (SDK 36 needs Java 21).
   const renderJava = process.env.RENDER_JAVA ?? newestJava(o.jvmDir ?? '/usr/lib/jvm') ?? '';
   let testTask: string | null = null;
+  let hasFonts: boolean | undefined;
+  /** The app's code before Claude, and its names for sizes. Taken at the first build. */
+  let before: { files: Map<string, string>; names: { sizes: AppSize[]; shapes: AppSize[] } } | null = null;
 
   const env = (extra: Record<string, string> = {}): NodeJS.ProcessEnv => ({ ...process.env, ...extra });
 
@@ -243,7 +261,9 @@ export function composeBuildRunner(o: ComposeBuildOptions = {}): BuildRunner {
       join(dir, 'side-by-side.png'),
     );
 
-    const own = [...iconSizeDeltas(screen, raw), ...textFitDeltas(raw)]; // checks the compare tool does not make
+    hasFonts ??= await appHasFonts(repo);
+    // Checks the compare tool does not make.
+    const own = [...iconSizeDeltas(screen, raw), ...textFitDeltas(raw), ...fontDeltas(screen, raw, hasFonts)];
     const deltas = [...(report.deltas ?? []), ...own];
     const pass = report.verdict === 'pass' && !own.some((d) => d.severity === 'high');
     return {
@@ -257,8 +277,10 @@ export function composeBuildRunner(o: ComposeBuildOptions = {}): BuildRunner {
     };
   }
 
-  async function render(): Promise<RenderOutcome> {
+  async function firstBuild(): Promise<RenderOutcome> {
     await sync();
+    const sources = await readSources(repo);
+    before = { files: new Map(sources.map((s) => [s.file, s.text])), names: appNames(sources) };
     return drawAndMeasure();
   }
 
@@ -270,11 +292,45 @@ export function composeBuildRunner(o: ComposeBuildOptions = {}): BuildRunner {
     try {
       const states: StateMeasure[] = [];
       for (const s of j.states) states.push(await measureState(s));
-      return { ok: true, states, log: `measured ${states.length} state(s)` };
+      return {
+        ok: true,
+        states,
+        log: `measured ${states.length} state(s)`,
+        review: await review(j),
+        tips: states.some((s) => s.deltas.some((d) => d.field === 'textCut')) || (await textsTooTall(j)) ? [LINE_HEIGHT_TIP] : [],
+      };
     } catch (e) {
       if (e instanceof CompareError) return { ok: false, kind: 'compare-failed', log: e.message };
       throw e;
     }
+  }
+
+  const readJson = async <T>(path: string) => JSON.parse(await readFile(path, 'utf8')) as T;
+
+  /** What the code check finds in the code written since the first build. */
+  async function review(j: RenderJob): Promise<string[]> {
+    if (!before) return [];
+    const found = codeFindings(before.files, await readSources(repo), { avoid: j.avoid, ...before.names });
+    const chrome = new Set<string>();
+    for (const s of j.states) {
+      const screen = await readJson<Screen>(join(repo, s.screenFile));
+      const raw = await readJson<RawDump>(join(out, 'raw', `${s.key}.raw.json`));
+      for (const name of builtPhoneChrome(screen, raw)) chrome.add(name);
+    }
+    for (const name of chrome) found.push(`"${name}" is drawn by the phone: remove it and leave its space with \`WindowInsets\`.`);
+    return found;
+  }
+
+  /** True when a text is higher on screen than its layer in Figma, by more than rounding. */
+  async function textsTooTall(j: RenderJob): Promise<boolean> {
+    for (const s of j.states) {
+      const raw = await readJson<RawDump>(join(out, 'raw', `${s.key}.raw.json`));
+      const heights = new Map(raw.nodes.filter((n) => n.textStyle).map((n) => [n.nodeId, n.height]));
+      const tall = (n: ScreenNode): boolean =>
+        (!!n.box && typeof n.font?.lineHeight?.value === 'number' && (heights.get(n.id) ?? 0) > n.box.h + 2) || (n.children ?? []).some(tall);
+      if ((await readJson<Screen>(join(repo, s.screenFile))).nodes.some(tall)) return true;
+    }
+    return false;
   }
 
   let theme: AppTheme | null | undefined;
@@ -309,7 +365,7 @@ export function composeBuildRunner(o: ComposeBuildOptions = {}): BuildRunner {
 
   return {
     // The whole path (build, draw placeholders, measure) must work before Claude starts, in the plain theme.
-    firstBuild: render,
+    firstBuild,
     render: checkedRender,
   };
 }

@@ -6,14 +6,20 @@ import { describe, expect, it } from 'vitest';
 import {
   checkRenderTestEdit,
   composeAdapter,
+  composeRules,
   listGradleModules,
   renderTestSource,
   usesCompose,
   writeRenderFiles,
 } from '@uim/adapter-compose';
 import { composeBuildRunner, gradleErrors, newestJava, pickTestTask } from '@uim/adapter-compose/build';
-import { iconSizeDeltas, rawToMeasured, textFitDeltas } from '../src/raw-to-measured.ts';
+import { builtPhoneChrome, fontDeltas, iconSizeDeltas, rawToMeasured, textFitDeltas } from '../src/raw-to-measured.ts';
+import { appHasFonts } from '../src/app-fonts.ts';
 import { appColors } from '../src/app-colors.ts';
+import { appComponents } from '../src/app-components.ts';
+import { appNames, appNamesMarkdown, screenValues } from '../src/app-names.ts';
+import { codeFindings } from '../src/code-check.ts';
+import { readSources, type SourceFile } from '../src/sources.ts';
 import { findAppTheme, themeProblem } from '../src/app-theme.ts';
 
 const tmp = () => mkdtempSync(join(tmpdir(), 'uim-compose-'));
@@ -154,7 +160,7 @@ fun ProjectTheme(content: @Composable () -> Unit) {
       'common/build/generated/X.kt': 'val Ghost = Color(0xFF123456)',
       'common/src/test/java/T.kt': 'val TestOnly = Color(0xFF654321)',
     });
-    const list = await appColors(repo);
+    const list = appColors(await readSources(repo));
     expect(list).toEqual([
       { hex: '#0045A1', name: 'R.color.brand_blue', file: 'common/src/main/res/values/colors.xml' },
       { hex: '#6D6E71', name: 'Nevada', file: 'common/src/main/java/a/theme/Color.kt' },
@@ -253,6 +259,17 @@ describe('rawToMeasured', () => {
     measuredAt: string;
   };
 
+  it('does not compare a see-through colour on a gradient', () => {
+    const got = rawToMeasured({
+      expected: { nodes: [{ nodeId: '2', type: 'FRAME', backgroundColor: '#ffffff1a' }] },
+      expectedBytes: Buffer.from('{}'),
+      screen: { nodes: [{ id: '1', fills: [{ type: 'gradient' }], children: [{ id: '2', fills: [{ type: 'solid' }] }] }] },
+      raw: { frame: { w: 9, h: 9 }, density: 1, nodes: ['1', '2'].map((nodeId) => ({ nodeId, x: 0, y: 0, width: 9, height: 9, bgSample: '#245398' })) },
+    }) as { nodes: Array<{ styles: Record<string, unknown>; unmeasured: Record<string, string> }> };
+    expect(got.nodes[0]!.styles.backgroundColor).toBeNull();
+    expect(got.nodes[0]!.unmeasured.backgroundColor).toContain('gradient');
+  });
+
   it('reports a see-through colour that fits the design as that colour', () => {
     expect(m.nodes[0]!.styles.backgroundColor).toBe('rgba(0,69,161,0.102)');
     expect(m.nodes[0]!.styles.height).toBe(141.09);
@@ -307,6 +324,52 @@ describe('text fit', () => {
       { severity: 'high', nodeId: '1:1', name: 'Mobilawy', field: 'textCut',
         expected: 'letters fit inside the box', actual: 'text 30.18 tall in a 18 box' },
     ]);
+  });
+});
+
+describe('fonts', () => {
+  const text = (id: string, family: string, name = 'Title') => ({ id, name, font: { family } });
+  const drawn = (nodeId: string, systemFont?: boolean) => ({
+    nodeId, x: 0, y: 0, width: 50, height: 20,
+    textStyle: { fontSize: 14, lineHeight: 20, fontWeight: 400, letterSpacing: 0, color: null, systemFont },
+  });
+  const dump = (...nodes: ReturnType<typeof drawn>[]) => ({ frame: { w: 360, h: 100 }, density: 2.75, nodes });
+  const screen = {
+    nodes: [text('1:1', 'Univers Next Arabic'), text('1:2', 'Roboto'), text('1:3', 'EMprint', 'Status Bar')],
+  };
+
+  it("flags text drawn with Android's font instead of the app's", () => {
+    const found = fontDeltas(screen, dump(drawn('1:1', true), drawn('1:2', true), drawn('1:3', true)), true);
+    expect(found).toMatchObject([{ severity: 'high', nodeId: '1:1', field: 'fontFamily' }]);
+  });
+
+  it("accepts the app's font, an app without fonts, and an older dump", () => {
+    expect(fontDeltas(screen, dump(drawn('1:1', false)), true)).toEqual([]);
+    expect(fontDeltas(screen, dump(drawn('1:1', true)), false)).toEqual([]);
+    expect(fontDeltas(screen, dump(drawn('1:1')), true)).toEqual([]);
+  });
+
+  it('knows that an app has fonts from a library when another text uses one', () => {
+    const raw = dump(drawn('1:1', true), drawn('1:9', false));
+    expect(fontDeltas(screen, raw, false)).toHaveLength(1);
+  });
+
+  it('finds the fonts an app ships, not those of a build', async () => {
+    expect(await appHasFonts(write(tmp(), { 'common/src/main/res/font/a.ttf': '' }))).toBe(true);
+    expect(await appHasFonts(write(tmp(), { 'app/build/x/res/font/a.ttf': '', 'app/font/a.ttf': '' }))).toBe(false);
+  });
+});
+
+describe('Compose rules', () => {
+  it('reach Claude, and name no project', () => {
+    const rules = composeRules();
+    const told = composeAdapter.agentInstructions({
+      repoDir: '/r', module: 'app', locale: 'ar', testTask: null, theme: null, frames: [],
+    });
+    expect(told).toContain(rules);
+    expect(rules).toMatch(/Every text starts from a style of the app's theme/);
+    expect(rules).not.toMatch(/mobil|trianglz|univers|emprint/i);
+    expect(rules).not.toContain('<!--');
   });
 });
 
@@ -565,8 +628,164 @@ describe('UiRenderTest edits', () => {
     expect(checkRenderTestEdit(before, sneaky)).toMatch(/set-up, rules or classes/);
   });
 
-  it('the adapter keeps only these two files', () => {
-    expect(composeAdapter.agentEditable).toEqual(['design/render/ProjectTheme.kt', 'design/render/UiRenderTest.kt']);
+  it('the adapter keeps only these files and the plan', () => {
+    expect(composeAdapter.agentEditable).toEqual([
+      'design/render/ProjectTheme.kt',
+      'design/render/UiRenderTest.kt',
+      'design/plan.md',
+    ]);
     expect(composeAdapter.checkAgentEdit?.('design/render/ProjectTheme.kt', 'a', 'b')).toBeNull();
+  });
+});
+
+describe('skillTopic', () => {
+  it('knows a Compose UI skill from other subjects', () => {
+    const about = (text: string) => composeAdapter.skillTopic!.test(text);
+    expect(about('Rules for Jetpack Compose screens')).toBe(true);
+    expect(about('ACTIVATE when code touches @Composable functions')).toBe(true);
+    expect(about('Navigation with Compose Destinations')).toBe(false);
+    expect(about('Start the servers with docker compose')).toBe(false);
+  });
+});
+
+describe("the app's names for a screen", () => {
+  const src = (file: string, text: string): SourceFile => ({ file, text });
+  const THEME = [
+    src('theme/Color.kt', 'val Brand = Color(0xFF0045A1)\nval Soft = Color(0x80FFFFFF)'),
+    src(
+      'theme/Dimens.kt',
+      `class D : Base {
+    override val buttonHeight: Dp
+        get() = 50.dp
+}
+val Base.gapSmall get() = 8.dp
+val Base.gapLarge get() = 16.dp
+val Base.iconMedium get() = 24.dp
+val Base.dot: Dp get() = 4.dp`,
+    ),
+    src('Screen.kt', 'val local = 16.dp'),
+    src(
+      'theme/Shape.kt',
+      'val S = Shapes(small = RoundedCornerShape(10.dp), medium = RoundedCornerShape(12.dp))\nval Shapes.mid: CornerBasedShape\n  get() =\n    RoundedCornerShape(16.dp)',
+    ),
+    src(
+      'theme/Type.kt',
+      `val T = Typography(
+  body2 = TextStyle(fontWeight = FontWeight.Normal, fontSize = 14.sp, platformStyle = PlatformTextStyle(includeFontPadding = false)),
+  button = TextStyle(color = Color.White, fontWeight = FontWeight.W600, fontSize = 16.sp),
+)`,
+    ),
+  ];
+
+  it('looks up only the values the screen has', () => {
+    const md = appNamesMarkdown(
+      appNames(THEME),
+      screenValues([
+        {
+          id: '1',
+          radius: 16,
+          fills: [{ color: '#0045a1' }],
+          layout: { gap: 16, padding: [8, 8, 8, 7] },
+          children: [
+            { id: '2', font: { size: 14, weight: 'Bold', weightValue: 600, color: '#0c479d' } },
+            { id: '3', asset: 'x.svg', box: { w: 24, h: 24 }, fills: [{ color: '#123456' }] },
+            { id: '4', hidden: true, layout: { gap: 50 } },
+            { id: '5', name: 'Status Bar', layout: { gap: 50 } },
+          ],
+        } as never,
+      ]),
+    );
+    expect(md).toContain('| #0045A1 | `Brand` (theme/Color.kt) |');
+    expect(md).toContain('| #0C479D | no name; close, but not the same: `Brand` #0045A1 |');
+    expect(md).toContain('| 16 | `gapLarge` |');
+    expect(md).toContain('| 7 | no name |');
+    expect(md).toContain('| 24 | `iconMedium` |');
+    expect(md).toContain('| 16 | `mid` |');
+    expect(md).toContain('| 14/600 | same size, other weight: `body2 14/400` |');
+    for (const other of ['buttonHeight', '123456', '`local`', 'Soft']) expect(md).not.toContain(other);
+  });
+
+  it('puts the name the app really uses first', () => {
+    const names = appNames([...THEME, src('Other.kt', 'val a = MaterialTheme.dimens.wide\nval b = dimens.wide'), src('D2.kt',
+      ['rare', 'wide', 'x1', 'x2', 'x3'].map((n, i) => `val B.${n} get() = ${i < 2 ? 16 : 90}.dp`).join('\n'))]);
+    expect(names.sizes.filter((s) => s.value === 16).map((s) => s.name)[0]).toBe('wide');
+  });
+
+  it('lists shared composables, most used first', () => {
+    const list = appComponents([
+      src('Bar.kt', '@Composable\nfun BottomBar(x: Int) {}\n@Composable private fun Part() {}\n@Preview @Composable fun BarPreview() {}'),
+      src('Text.kt', '@Composable\ninternal fun TextItem(t: String) {}'),
+      src('A.kt', '@Composable fun A() { TextItem("a"); BottomBar(1) }'),
+      src('B.kt', '@Composable fun B() { TextItem("b") /* BottomBar( */ }'),
+    ]);
+    expect(list.map((c) => [c.name, c.usedIn])).toEqual([
+      ['TextItem', 2],
+      ['BottomBar', 1],
+      ['A', 0],
+      ['B', 0],
+    ]);
+  });
+});
+
+describe('codeFindings', () => {
+  const check = (text: string, before = new Map<string, string>(), rules = {}) =>
+    codeFindings(before, [{ file: 'a/Screen.kt', text }], rules).join('\n');
+
+  it('finds what has a clear yes or no', () => {
+    const found = check(
+      [
+        'import androidx.compose.ui.graphics.Color',
+        '@Composable fun S() {',
+        '  Box(Modifier.background(Color(0xFF112233)).padding(16.dp))',
+        '  Text("a", style = TextStyle(',
+        '    fontSize = 18.sp))',
+        '  CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {}',
+        '  val w: androidx.compose.ui.unit.Dp = 3.dp',
+        '  Image(painterResource(R.drawable.x), null)',
+        '}',
+      ].join('\n'),
+      undefined,
+      { avoid: [{ text: 'painterResource(', use: 'use ImageFromRes' }], sizes: [{ value: 16, name: 'gapLarge', file: 'D.kt' }] },
+    );
+    expect(found).toMatch(/Screen\.kt:3 - a colour value/);
+    expect(found).toMatch(/Screen\.kt:4 - a `TextStyle/);
+    expect(found).toMatch(/Screen\.kt:6 - the direction/);
+    expect(found).toMatch(/Screen\.kt:7 - a full package name/);
+    expect(found).toMatch(/Screen\.kt:8 - the team does not use `painterResource\(`.*ImageFromRes/);
+    expect(found).toMatch(/Screen\.kt:3 - gaps and paddings written as numbers.*16 = gapLarge/);
+  });
+
+  it('names a size only where the kind is certain', () => {
+    const rules = {
+      sizes: [
+        { value: 44, name: 'filterHeight', file: 'D.kt' },
+        { value: 16, name: 'gapLarge', file: 'D.kt' },
+        { value: 24, name: 'iconMedium', file: 'D.kt' },
+      ],
+      shapes: [{ value: 16, name: 'mediumPlus', file: 'S.kt' }],
+    };
+    const found = check(
+      ['.height(44.dp)', '.size(44.dp)', '.padding(top = 24.dp)', '.size(24.dp)', 'private val S = RoundedCornerShape(16.dp)'].join('\n'),
+      undefined,
+      rules,
+    );
+    expect(found.split('\n')).toHaveLength(2);
+    expect(found).toMatch(/kt:4 - icon sizes.*24 = iconMedium/);
+    expect(found).toMatch(/kt:5 - corners.*16 = mediumPlus/);
+  });
+
+  it('leaves good code, comments and the code that was there before alone', () => {
+    const old = 'val x = 1\nBox(Modifier.background(Color(0xFF112233)))';
+    expect(check(`${old}\nval Gold = Color(0xFFF3D980)\n// Color(0xFF000000)\nTextStyle(fontFamily = f)`, new Map([['a/Screen.kt', old]]))).toBe('');
+  });
+
+  it('asks to split a very long file', () => {
+    expect(check('val a = 1\n'.repeat(500))).toMatch(/lines in one file/);
+  });
+
+  it('finds the clock and battery drawn by the screen', () => {
+    const raw = { frame: { w: 1, h: 1 }, density: 1, nodes: [{ nodeId: '1:2', x: 0, y: 0, width: 1, height: 1 }] };
+    expect(builtPhoneChrome(SCREEN, raw)).toEqual(['Status Bar']);
+    expect(builtPhoneChrome(SCREEN, { ...raw, nodes: [] })).toEqual([]);
   });
 });

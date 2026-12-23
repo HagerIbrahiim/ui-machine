@@ -1,6 +1,4 @@
-import { readdir, readFile } from 'node:fs/promises';
-import { join, relative, sep } from 'node:path';
-import { SKIP_DIRS } from './app-colors.ts';
+import { readSources, stripComments } from './sources.ts';
 
 /**
  * The theme the app wraps its screens in, found the way a developer finds it: what the Activities pass to
@@ -23,21 +21,12 @@ export const NO_THEME_MARK = 'ui-machine: no app theme:';
 const SET_CONTENT = /\bsetContent\s*\{/g;
 const THEME_CALL = /(?:\b([a-z_]\w*)\s*\.\s*)?\b(\w*Theme\w*)\s*[({]/;
 
-async function* kotlinFiles(dir: string): AsyncGenerator<string> {
-  for (const e of await readdir(dir, { withFileTypes: true }).catch(() => [])) {
-    if (e.isDirectory()) {
-      if (!SKIP_DIRS.has(e.name)) yield* kotlinFiles(join(dir, e.name));
-    } else if (e.name.endsWith('.kt')) yield join(dir, e.name);
-  }
-}
-
-const stripComments = (s: string) => s.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '');
 const importOf = (text: string, simple: string) =>
   new RegExp(`^\\s*import\\s+([\\w.]+\\.${simple})\\s*$`, 'm').exec(text)?.[1];
 
 export async function findAppTheme(repoDir: string): Promise<AppTheme | null> {
   const texts = new Map<string, string>();
-  for await (const path of kotlinFiles(repoDir)) texts.set(path, await readFile(path, 'utf8'));
+  for (const s of await readSources(repoDir)) if (s.file.endsWith('.kt')) texts.set(s.file, s.text);
 
   const found = new Map<string, { receiver?: string; name: string; files: string[] }>();
   for (const [path, raw] of texts) {
@@ -70,7 +59,7 @@ export async function findAppTheme(repoDir: string): Promise<AppTheme | null> {
   } else {
     type = importOf(texts.get(files[0]!)!, name);
   }
-  return { call, name, ...(type ? { type } : {}), file: relative(repoDir, files[0]!).split(sep).join('/') };
+  return { call, name, ...(type ? { type } : {}), file: files[0]! };
 }
 
 /**

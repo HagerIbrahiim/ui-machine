@@ -126,6 +126,7 @@ async function main(): Promise<void> {
             gradleVolume: `${gradlePrefix}${ctx.slot}`,
             gradleReadOnlyCache: process.env.UIM_GRADLE_RO_CACHE || undefined,
             agentImage,
+            agentModel: process.env.UIM_CLAUDE_MODEL || undefined,
             egressContainer,
             egressPort,
             selfContainer: process.env.UIM_SELF_CONTAINER || hostname(),

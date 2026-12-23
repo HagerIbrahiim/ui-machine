@@ -1,6 +1,7 @@
+import { readFileSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { AGENT_OUT_DIR, type Adapter, type ProjectInfo } from '@uim/core';
+import { AGENT_OUT_DIR, PLAN_FILE, type Adapter, type ProjectInfo } from '@uim/core';
 import { listGradleModules, usesCompose } from './gradle.ts';
 import { RENDER_DIR, checkRenderTestEdit, writeRenderFiles } from './render-files.ts';
 import { NO_THEME_MARK } from './app-theme.ts';
@@ -14,10 +15,15 @@ export {
   type RenderJob,
 } from './render-files.ts';
 export { listGradleModules, usesCompose } from './gradle.ts';
-export { appColors, appColorsMarkdown, type AppColor } from './app-colors.ts';
 
 const MISSING_SECRETS =
   /Received status code 40[13]|status code: 40[13]|\b401 Unauthorized\b|\b403 Forbidden\b|Could not (GET|HEAD) '[^']+'\. Received status code 40[13]|Username must not be null|authentication (failed|required)/i;
+
+/** The rules every Compose project gets (rules/compose.md), without the note for its editors. */
+export function composeRules(): string {
+  const file = join(import.meta.dirname, '..', 'rules', 'compose.md');
+  return readFileSync(file, 'utf8').replace(/^<!--[\s\S]*?-->\s*/, '').trim();
+}
 
 export const composeAdapter: Adapter = {
   id: 'android-compose',
@@ -39,10 +45,13 @@ export const composeAdapter: Adapter = {
     '**/AndroidManifest.xml',
   ],
   scratchPaths: ['/design/', '/local.properties'],
-  // Everything else in design/ (the Figma data, job.json, app-colors.md) is put back before the final check.
-  agentEditable: [`${RENDER_DIR}/ProjectTheme.kt`, `${RENDER_DIR}/UiRenderTest.kt`],
+  // Everything else in design/ (the Figma data, job.json, app-names.md) is put back before the final check.
+  agentEditable: [`${RENDER_DIR}/ProjectTheme.kt`, `${RENDER_DIR}/UiRenderTest.kt`, PLAN_FILE],
   checkAgentEdit: (path, before, after) =>
     path.endsWith('/UiRenderTest.kt') ? checkRenderTestEdit(before, after) : null,
+
+  // Not the bare word "compose": "Compose Destinations" (navigation) and "docker compose" are other subjects.
+  skillTopic: /jetpack[- ]compose|compose[- ](ui|multiplatform)|\bcomposables?\b/i,
 
   detect: usesCompose,
   listModules: listGradleModules,
@@ -58,7 +67,8 @@ export const composeAdapter: Adapter = {
   Add one sample composable per state with the Figma texts as sample data, and one @Preview per state.
   Labels that never change go in string resources like the rest of the app.
 - Put \`Modifier.testTag("<figma node id>")\` on every layer listed in ${AGENT_OUT_DIR}/verify/*.expected.json (written by the first build), icons
-  included, so it can be measured. Keep the ids together in one private object. The tag goes before padding
+  included, so it can be measured. Not on what the phone draws (status bar, home bar): that is never built. An app component you reuse gets the tag of
+  its outermost layer only; the layers inside it stay unmeasured, and that is fine. Keep the ids together in one internal object in its own file. The tag goes before padding
   for a frame's outer size. If padding squeezes an icon below its Figma size, centre it without that padding.
 - In ${RENDER_DIR}/UiRenderTest.kt change only the lines marked CALL (and add their imports): each one calls
   the sample of its state.
@@ -73,27 +83,19 @@ export const composeAdapter: Adapter = {
      expected, not a sign they are missing. Copy the imports and calls the app's own code already uses (the
      Activity and the DI module show them), write ProjectTheme with them, and let the next build tell you if
      something does not compile. Never skip a part, or rebuild it by hand, because you cannot see its file.
+     Set every part of the theme object in one go (colours, sizes, text styles, shapes, components): a missing one
+     only shows as an error in the next build, and each build costs one of your runs.
      The render step refuses to measure until ProjectTheme uses the theme the Activities use, and then shows
      that class's public API read from the library.
   4. If a part lives only in a module that \`${project.module}\` cannot see (for example \`app\`), use the closest part
      \`${project.module}\` can see and say which one under "Decisions to review". If the theme itself cannot be
      used there, add the line \`// ${NO_THEME_MARK} <why>\` to ProjectTheme.kt (the PR then shows a warning).
   Do not wrap the samples in a theme yourself. Only if the app truly has no theme, leave the plain body and say so.
-- ${RENDER_DIR}/app-colors.md lists every colour the app names, by value. When a Figma colour has exactly one
-  of these values, use that name, never the raw value. When it is only close to one, use the Figma value and
-  name the close app colour under "Decisions to review".
+- Two lists made from the app's code: ${RENDER_DIR}/app-names.md has what this screen's colours, sizes, corners and
+  text sizes are called in the app; ${RENDER_DIR}/app-components.md has every composable to reuse.
 - ${project.locale === 'ar' || project.locale === 'iw' ? 'The layout is right-to-left. In RTL, `Start` is the right side. Figma lists children left to right.' : 'Use the layout direction of the locale the render test sets.'}
-- A font can be taller than Figma's line height; then the text box grows and pushes its parent. Set Figma's
-  \`lineHeight\` with \`lineHeightStyle = LineHeightStyle(LineHeightStyle.Alignment.Center,
-  LineHeightStyle.Trim.Both, LineHeightStyle.Mode.Tight)\`: only \`Mode.Tight\` lets a line be shorter than the
-  font's own height. If the repo's Compose has no \`Mode.Tight\` (it came with Compose BOM 2026.05), do not work
-  around it: say under "Decisions to review" that the base branch needs a newer Compose. Never force a text's
-  height with \`height()\`, \`requiredHeight()\` or a custom layout, and never hide it with magic offsets: the
-  check reports a text taller than its box as "textCut", because its letters get cut. Never change a font size
-  or spacing only to match a text width (Figma may have replaced a missing font).
-- A shared app component can have its own inner spacing. If it differs from Figma, say so.
-- Reuse an app icon only when it is the same drawing as the Figma one. Otherwise import the file from
-  design/export/assets as a vector drawable.`;
+
+${composeRules()}`;
   },
 
   looksLikeMissingSecrets: (log) => MISSING_SECRETS.test(log),

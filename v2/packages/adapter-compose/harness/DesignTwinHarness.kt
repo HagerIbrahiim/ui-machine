@@ -21,6 +21,8 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.SystemFontFamily
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.core.graphics.Insets
@@ -150,6 +152,7 @@ abstract class DesignTwinHarness {
         results.firstOrNull()?.let { layout ->
             val style = layout.layoutInput.style
             val fontScale = layout.layoutInput.density.fontScale
+            val families = listOf(style.fontFamily) + layout.layoutInput.text.spanStyles.map { it.item.fontFamily }
             var lineLeft = Float.MAX_VALUE
             var lineRight = -Float.MAX_VALUE
             for (line in 0 until layout.lineCount) {
@@ -160,6 +163,7 @@ abstract class DesignTwinHarness {
                 "textStyle",
                 JSONObject()
                     .put("fontSize", style.fontSize.value.toDouble() * fontScale)
+                    .put("systemFont", families.all(::isSystemFont))
                     .put("lineHeight", if (style.lineHeight.isSp) style.lineHeight.value.toDouble() * fontScale else JSONObject.NULL)
                     .put("fontWeight", style.fontWeight?.weight ?: 400)
                     .put("letterSpacing", if (style.letterSpacing.isSp) style.letterSpacing.value.toDouble() else 0.0)
@@ -176,6 +180,9 @@ abstract class DesignTwinHarness {
         }
         return json
     }
+
+    /** True when no font was given, so Android draws its own instead of the app's. */
+    private fun isSystemFont(family: FontFamily?): Boolean = family == null || family is SystemFontFamily
 
     private companion object {
         const val HARNESS_ROOT = "ui-machine-harness-root"

@@ -13,6 +13,10 @@ export const ProjectConfigSchema = z
     theme: z.string().min(1).optional(),
     locale: z.string().min(2).optional(),
     forbidden: z.array(z.string().min(1)).optional(),
+    /** Skills in .claude/skills Claude must always get, by folder name. */
+    skills: z.array(z.string().min(1)).optional(),
+    /** Text that must not be in new code, and what the team uses instead. Checked after every render. */
+    avoid: z.array(z.object({ text: z.string().min(2), use: z.string().min(1) }).strict()).optional(),
   })
   .strict();
 
