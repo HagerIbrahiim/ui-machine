@@ -6,10 +6,13 @@ import { LoginRefused, NotAllowed, SESSION_COOKIE, deleteSession, disconnect } f
 import type { JobRequest } from '@uim/core';
 import type { ProviderId } from '@uim/providers';
 import {
+  allowPlugin,
   cancelClaudeLogin,
   cancelFigmaLogin,
   disconnectClaude,
+  designOf,
   disconnectFigma,
+  disconnectPlugins,
   enqueue,
   newJobId,
   requestCancel,
@@ -22,6 +25,7 @@ import { requireFigma } from './figma';
 import { readClaudeCode } from './claude-code';
 import { FINISHED, OPEN_JOBS_PER_USER, jobForUser, openJobs } from './jobs';
 import { checkNewScreen } from './new-screen';
+import { frameLink } from './frame-names';
 import { machine } from './server';
 import { requireUser } from './session';
 
@@ -107,6 +111,19 @@ export async function disconnectOwnFigma() {
   );
 }
 
+/** The person allows the Figma plugin that asked. */
+export async function allowFigmaPlugin(id: string) {
+  const user = await requireUser();
+  const ok = await allowPlugin(machine().sql, id, user.id);
+  redirect(ok ? '/connect-figma?done=1' : '/connect-figma');
+}
+
+export async function disconnectFigmaPlugin() {
+  const user = await requireUser();
+  await disconnectPlugins(machine().sql, user.id);
+  back('/accounts');
+}
+
 export async function addProject(formData: FormData) {
   const user = await requireUser();
   let id: number | null = null;
@@ -170,7 +187,15 @@ export async function createScreen(_prev: NewScreenState, formData: FormData): P
     // Asked from GitHub/Bitbucket now, not from the cache: only people who can push to the repo may queue a job.
     const project = await m.access.requireWriter(user.id, v.projectId);
     await requireClaude(user.id);
-    await requireFigma(user.id);
+    // A design sent from the plugin is all a job needs; a link is read with the person's own Figma.
+    const designId = String(formData.get('design') ?? '') || null;
+    if (designId) {
+      const design = await designOf(m.sql, user.id, designId);
+      if (!design) return { error: 'This design is no longer kept. Send it from Figma again.' };
+      const sent = new Set(design.frames.map((f) => f.nodeId));
+      if (!v.frames.every((f) => sent.has(f.nodeId))) return { error: 'Send these frames from Figma again.' };
+      v.figmaUrl = frameLink(design.fileKey, v.frames[0]!.nodeId);
+    } else await requireFigma(user.id);
     if (!(await m.access.branchExists(user.id, project.id, v.base)))
       return { error: `Branch "${v.base}" is not on ${project.repo}. Pick one from the list.` };
     if ((await openJobs(user.id)) >= OPEN_JOBS_PER_USER) return { error: TOO_MANY };
@@ -185,7 +210,13 @@ export async function createScreen(_prev: NewScreenState, formData: FormData): P
       module: v.module,
       notes: v.notes,
     };
-    await enqueue(m.sql, { projectId: project.id, provider: project.provider, request, userId: user.id });
+    await enqueue(m.sql, {
+      projectId: project.id,
+      provider: project.provider,
+      request,
+      userId: user.id,
+      designId,
+    });
     id = request.id;
   } catch (e) {
     return { error: refusal(e) };
@@ -228,7 +259,7 @@ export async function runAgain(id: string): Promise<void> {
     if (!FINISHED.includes(job.status)) throw new NotAllowed('This screen is still waiting or running.');
     await machine().access.requireWriter(user.id, project.id);
     await requireClaude(user.id);
-    await requireFigma(user.id);
+    if (!job.designId) await requireFigma(user.id);
     if ((await openJobs(user.id)) >= OPEN_JOBS_PER_USER) throw new NotAllowed(TOO_MANY);
     const request: JobRequest = { ...job.request, id: newJobId(), requester: user.name };
     await enqueue(machine().sql, {
@@ -236,6 +267,7 @@ export async function runAgain(id: string): Promise<void> {
       provider: project.provider,
       request,
       userId: user.id,
+      designId: job.designId,
     });
     newId = request.id;
   } catch (e) {

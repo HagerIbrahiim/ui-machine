@@ -20,6 +20,8 @@ export interface JobRow {
   projectId: number;
   /** Who asked on the website. null for a job from the command line. */
   userId: number | null;
+  /** The design sent from the Figma plugin. null: it is read from Figma by its link. */
+  designId: string | null;
   requester: string;
   lockKey: string;
   request: JobRequest;
@@ -37,7 +39,7 @@ export interface JobRow {
 }
 
 const COLUMNS = (sql: Sql) => sql`
-  id, project_id::int AS "projectId", user_id::int AS "userId", requester, lock_key AS "lockKey", request, status, step, reason, result,
+  id, project_id::int AS "projectId", user_id::int AS "userId", design_id AS "designId", requester, lock_key AS "lockKey", request, status, step, reason, result,
   cost_estimate_usd::float AS "costEstimateUsd", attempt, worker, not_before AS "notBefore",
   created_at AS "createdAt", started_at AS "startedAt", finished_at AS "finishedAt"`;
 
@@ -59,13 +61,19 @@ export function newJobId(now = new Date()): string {
 
 export async function enqueue(
   sql: Sql,
-  job: { projectId: number; provider: string; request: JobRequest; userId?: number },
+  job: {
+    projectId: number;
+    provider: string;
+    request: JobRequest;
+    userId?: number;
+    designId?: string | null;
+  },
 ): Promise<void> {
   const r = job.request;
   await sql`
-    INSERT INTO jobs (id, project_id, requester, lock_key, request, status, user_id)
+    INSERT INTO jobs (id, project_id, requester, lock_key, request, status, user_id, design_id)
     VALUES (${r.id}, ${job.projectId}, ${r.requester}, ${lockKeyFor(job.provider, r)}, ${sql.json(r as never)}, 'queued',
-            ${job.userId ?? null})`;
+            ${job.userId ?? null}, ${job.designId ?? null})`;
   await sql.notify(CHANNEL.jobs, r.id);
 }
 

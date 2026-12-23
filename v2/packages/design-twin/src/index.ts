@@ -1,11 +1,13 @@
-import { existsSync } from 'node:fs';
-import { mkdir, readdir } from 'node:fs/promises';
+import { mkdir } from 'node:fs/promises';
 import { request } from 'node:http';
-import { join, relative } from 'node:path';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { x as untar } from 'tar';
 import { StopError, type DesignSource, type ExportedFrame } from '@uim/core';
+import { locateFrame } from './locate.ts';
+
+export { locateFrame } from './locate.ts';
+export { SentDesignSource } from './sent.ts';
 
 /**
  * Design source backed by Design Twin, running in the Figma box with the shared machine Figma account.
@@ -48,25 +50,4 @@ export class DesignTwinSource implements DesignSource {
     );
     return Promise.all(req.nodeIds.map((id) => locateFrame(req.repoDir, id)));
   }
-}
-
-/** Design Twin names files `<frame name>__<id with _>.json` and pictures `assets/<id with _>_ref.png`. */
-export async function locateFrame(repoDir: string, nodeId: string): Promise<ExportedFrame> {
-  const tail = nodeId.replace(':', '_');
-  const pages = join(repoDir, 'design', 'export', 'pages');
-  const found: string[] = [];
-  const walk = async (dir: string) => {
-    if (!existsSync(dir)) return;
-    for (const e of await readdir(dir, { withFileTypes: true })) {
-      const p = join(dir, e.name);
-      if (e.isDirectory()) await walk(p);
-      else if (e.name.endsWith(`__${tail}.json`)) found.push(p);
-    }
-  };
-  await walk(pages);
-  if (found.length !== 1)
-    throw new StopError(`expected one design file for frame ${nodeId}, found ${found.length}.`);
-  const ref = join(repoDir, 'design', 'export', 'assets', `${tail}_ref.png`);
-  const rel = (p: string) => relative(repoDir, p).split('\\').join('/');
-  return { nodeId, screenFile: rel(found[0]!), referencePng: existsSync(ref) ? rel(ref) : null };
 }

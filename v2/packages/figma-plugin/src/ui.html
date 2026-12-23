@@ -1,0 +1,275 @@
+<!doctype html>
+<meta charset="utf-8" />
+<style>
+  body {
+    margin: 0;
+    padding: 16px;
+    font:
+      13px/1.5 Inter,
+      system-ui,
+      sans-serif;
+    color: var(--figma-color-text);
+    background: var(--figma-color-bg);
+  }
+  h1 {
+    font-size: 15px;
+    margin: 0 0 8px;
+  }
+  p {
+    margin: 0 0 12px;
+  }
+  button {
+    font: inherit;
+    font-weight: 600;
+    padding: 8px 14px;
+    border: 0;
+    border-radius: 6px;
+    cursor: pointer;
+    background: var(--figma-color-bg-brand);
+    color: var(--figma-color-text-onbrand);
+  }
+  button:disabled {
+    opacity: 0.5;
+    cursor: default;
+  }
+  button.quiet {
+    background: none;
+    color: var(--figma-color-text-secondary);
+    font-weight: 400;
+    padding: 8px 0;
+  }
+  ul {
+    margin: 0 0 12px;
+    padding-left: 18px;
+  }
+  .code {
+    font-size: 24px;
+    font-weight: 600;
+    letter-spacing: 4px;
+  }
+  .muted {
+    color: var(--figma-color-text-secondary);
+  }
+  #error {
+    color: var(--figma-color-text-danger);
+  }
+  [hidden] {
+    display: none;
+  }
+</style>
+
+<section id="connect" hidden>
+  <h1>Connect to UI Machine</h1>
+  <p>Your browser opens. Log in if it asks, and press Allow. You do this once.</p>
+  <button id="connect-button">Connect</button>
+</section>
+
+<section id="waiting" hidden>
+  <h1>Press Allow in your browser</h1>
+  <p>Check that it shows this number:</p>
+  <p class="code" id="code"></p>
+  <button class="quiet" id="again">Open the page again</button><br />
+  <button class="quiet" id="cancel">Cancel</button>
+</section>
+
+<section id="send" hidden>
+  <h1>Send to UI Machine</h1>
+  <div id="picked"></div>
+  <button id="send-button">Send</button>
+  <p class="muted" id="busy" role="status"></p>
+  <button class="quiet" id="disconnect">Disconnect</button>
+</section>
+
+<p id="error" role="alert"></p>
+
+<script>
+  const SITE = '__SITE__'; // the website puts its own address here
+  const MAX_FRAMES = 12;
+  const KINDS = ['FRAME', 'COMPONENT', 'INSTANCE', 'GROUP'];
+  const $ = (id) => document.getElementById(id);
+  const main = (m) => parent.postMessage({ pluginMessage: m }, '*');
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+  let key = null;
+  let frames = [];
+  let sending = false;
+  let attempt = 0; // a newer Connect or a Cancel ends the older wait
+
+  function show(name) {
+    for (const id of ['connect', 'waiting', 'send']) $(id).hidden = id !== name;
+  }
+  const say = (text) => ($('error').textContent = text || '');
+
+  // ---- the export code on the main side answers by id
+  const open = new Map();
+  let last = 0;
+  const call = (cmd, args = {}) =>
+    new Promise((resolve, reject) => {
+      const id = `uim-${++last}`;
+      open.set(id, { resolve, reject });
+      main({ type: 'bridge', id, cmd, args });
+    });
+
+  onmessage = (event) => {
+    const m = event.data.pluginMessage;
+    if (!m) return;
+    if (m.type === 'bridge-result') {
+      const wait = open.get(m.id);
+      open.delete(m.id);
+      if (wait) m.ok ? wait.resolve(m.result) : wait.reject(new Error(m.error));
+    } else if (m.type === 'selection') void readSelection();
+    else if (m.type === 'uim-key') {
+      key = m.key;
+      show(key ? 'send' : 'connect');
+      if (key) void checkKey();
+    }
+  };
+
+  /** Never cookies: only this plugin's own key. */
+  async function site(path, options = {}) {
+    let res;
+    try {
+      res = await fetch(SITE + path, {
+        method: 'POST',
+        ...options,
+        headers: { ...options.headers, ...(key ? { authorization: `Bearer ${key}` } : {}) },
+      });
+    } catch {
+      throw new Error(`UI Machine does not answer at ${SITE}. Check that it is running, then try again.`);
+    }
+    if (res.status === 401) {
+      forget();
+      throw new Error('This plugin is not connected any more. Press Connect.');
+    }
+    const body = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(body.error || `UI Machine answered with an error (${res.status}).`);
+    return body;
+  }
+
+  function forget() {
+    key = null;
+    main({ type: 'uim-save-key', key: null });
+    show('connect');
+  }
+
+  async function checkKey() {
+    try {
+      await site('/api/plugin/me');
+    } catch (e) {
+      say(e.message);
+    }
+  }
+
+  // ---- connect
+  let page = '';
+  $('connect-button').onclick = async () => {
+    say();
+    const mine = ++attempt;
+    $('connect-button').disabled = true;
+    try {
+      const { secret, code, path } = await site('/api/plugin/connect');
+      page = SITE + path;
+      $('code').textContent = code;
+      show('waiting');
+      main({ type: 'uim-open', url: page });
+      while (mine === attempt) {
+        await sleep(1500);
+        const answer = await site('/api/plugin/connect/answer', { body: JSON.stringify({ secret }) });
+        if (mine !== attempt) return;
+        if (answer.state === 'over')
+          throw new Error('Nobody pressed Allow in time. Press Connect to try again.');
+        if (answer.state === 'allowed') {
+          key = answer.key;
+          main({ type: 'uim-save-key', key });
+          show('send');
+          return;
+        }
+      }
+    } catch (e) {
+      if (mine === attempt) {
+        show('connect');
+        say(e.message);
+      }
+    } finally {
+      $('connect-button').disabled = false;
+    }
+  };
+  $('again').onclick = () => main({ type: 'uim-open', url: page });
+  $('cancel').onclick = () => {
+    attempt++;
+    show('connect');
+  };
+  $('disconnect').onclick = async () => {
+    say();
+    try {
+      await site('/api/plugin/disconnect');
+      forget();
+    } catch (e) {
+      say(e.message);
+    }
+  };
+
+  // ---- send
+  function paint() {
+    const box = $('picked');
+    box.textContent = '';
+    const good = frames.filter((f) => KINDS.includes(f.type) && /^\d+:\d+$/.test(f.id));
+    let problem = '';
+    if (!frames.length)
+      problem = 'Select a frame. For a screen with several states, select one frame for each state.';
+    else if (good.length < frames.length) problem = 'Select whole frames, not layers inside a component.';
+    else if (good.length > MAX_FRAMES) problem = `Select at most ${MAX_FRAMES} frames.`;
+    if (problem) {
+      const p = document.createElement('p');
+      p.textContent = problem;
+      box.append(p);
+    } else {
+      const list = document.createElement('ul');
+      for (const f of good) {
+        const li = document.createElement('li');
+        li.textContent = f.name;
+        list.append(li);
+      }
+      box.append(list);
+    }
+    $('send-button').disabled = sending || !!problem;
+    $('disconnect').hidden = sending;
+  }
+
+  async function readSelection() {
+    if (sending) return;
+    frames = await call('getSelection');
+    paint();
+  }
+
+  $('send-button').onclick = async () => {
+    say();
+    sending = true;
+    const chosen = frames;
+    paint();
+    try {
+      const where = await call('whoami');
+      const replies = [];
+      for (const [i, f] of chosen.entries()) {
+        $('busy').textContent = `Reading ${f.name} (${i + 1} of ${chosen.length})…`;
+        replies.push(await call('exportNode', { nodeId: f.id }));
+      }
+      $('busy').textContent = 'Sending…';
+      const text = JSON.stringify({ file: { key: where.fileKey, name: where.file }, frames: replies });
+      const zipped = new Blob([text]).stream().pipeThrough(new CompressionStream('gzip'));
+      const { path } = await site('/api/plugin/designs', { body: await new Response(zipped).blob() });
+      $('busy').textContent = 'Sent. Go on in your browser.';
+      main({ type: 'uim-open', url: SITE + path });
+    } catch (e) {
+      $('busy').textContent = '';
+      say(e.message);
+    } finally {
+      sending = false;
+      void readSelection();
+    }
+  };
+
+  paint();
+  void readSelection();
+  main({ type: 'uim-start' });
+</script>

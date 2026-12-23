@@ -1,0 +1,17 @@
+// Makes dist/: Design Twin's own export code (MIT) with our small part after it, and our window.
+// The website adds manifest.json and its own address when someone downloads the plugin.
+import { copyFile, mkdir, readFile, writeFile } from 'node:fs/promises';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const here = import.meta.dirname;
+const twin = dirname(dirname(fileURLToPath(import.meta.resolve('@design-twin/dtwin/figma-plugin/code.js'))));
+const dist = join(here, 'dist');
+await mkdir(dist, { recursive: true });
+const [theirs, ours] = await Promise.all([
+  readFile(join(twin, 'figma-plugin', 'code.js'), 'utf8'),
+  readFile(join(here, 'src', 'main.js'), 'utf8'),
+]);
+await writeFile(join(dist, 'code.js'), `${theirs}\n${ours}`);
+await copyFile(join(here, 'src', 'ui.html'), join(dist, 'ui.html'));
+await copyFile(join(twin, 'LICENSE'), join(dist, 'LICENSE-design-twin.txt'));

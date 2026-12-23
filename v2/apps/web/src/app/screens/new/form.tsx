@@ -3,8 +3,17 @@
 import { useActionState, useState } from 'react';
 import { createScreen, type NewScreenState } from '@/lib/actions';
 import { ErrorNote, button, input } from '@/lib/ui';
-import { readFrame } from '@/lib/new-screen';
+import { LIMITS, readFrame } from '@/lib/new-screen';
+import { frameLink, plainName } from '@/lib/frame-names';
 import { BranchPicker } from './branch-picker';
+
+/** A design sent from the Figma plugin. */
+export interface SentDesign {
+  id: string;
+  fileKey: string;
+  fileName: string;
+  frames: Array<{ nodeId: string; name: string }>;
+}
 
 interface Row {
   key: number;
@@ -16,16 +25,38 @@ const MAX_FRAMES = 12;
 const label = 'mb-1 block text-sm font-medium';
 const hint = 'mt-1 text-xs text-slate-500';
 
+/** One row per sent frame; `key` is the frame's number. A single frame is simply the default state. */
+function sentRows(design: SentDesign): Row[] {
+  const one = design.frames.length === 1;
+  return design.frames.map((f, key) => ({
+    key,
+    node: frameLink(design.fileKey, f.nodeId),
+    state: one ? 'Default' : plainName(f.name, LIMITS.state),
+  }));
+}
+
 /**
  * Every field is controlled: React resets an uncontrolled form after its action runs, and a refused form must
  * keep what the user typed. The server checks everything again; the checks here only save a round trip.
  */
-export function NewScreenForm({ projectId, branches }: { projectId: number; branches: string[] }) {
+export function NewScreenForm({
+  projectId,
+  branches,
+  design,
+}: {
+  projectId: number;
+  branches: string[];
+  design: SentDesign | null;
+}) {
   const [state, action, pending] = useActionState<NewScreenState, FormData>(createScreen, {});
   const [base, setBase] = useState('');
-  const [rows, setRows] = useState<Row[]>([{ key: 0, node: '', state: '' }]);
+  const [rows, setRows] = useState<Row[]>(() =>
+    design ? sentRows(design) : [{ key: 0, node: '', state: '' }],
+  );
   const [defaultKey, setDefaultKey] = useState(0);
-  const [screenName, setScreenName] = useState('');
+  const [screenName, setScreenName] = useState(() =>
+    design ? plainName(design.frames[0]!.name, LIMITS.screen) : '',
+  );
   const [module, setModule] = useState('');
   const [notes, setNotes] = useState('');
 
@@ -47,6 +78,7 @@ export function NewScreenForm({ projectId, branches }: { projectId: number; bran
     <form action={action} className="space-y-5">
       <ErrorNote error={state.error} />
       <input type="hidden" name="projectId" value={projectId} />
+      {design && <input type="hidden" name="design" value={design.id} />}
       <input type="hidden" name="default" value={defaultIndex} />
 
       <div>
@@ -63,8 +95,14 @@ export function NewScreenForm({ projectId, branches }: { projectId: number; bran
       <fieldset>
         <legend className={label}>Figma frames (one per state)</legend>
         <p className="mb-2 text-xs text-slate-500">
-          In Figma: right-click the frame → <span className="font-medium">Copy link to selection</span>, then
-          paste it here and name the state. Several frames make one screen with several states.
+          {design ? (
+            <>From {design.fileName}. Name each frame&rsquo;s state, e.g. Gold, Empty or Error.</>
+          ) : (
+            <>
+              In Figma: right-click the frame → <span className="font-medium">Copy link to selection</span>,
+              then paste it here and name the state. Several frames make one screen with several states.
+            </>
+          )}
         </p>
         <div className="space-y-2">
           {rows.map((r, i) => {
@@ -72,15 +110,27 @@ export function NewScreenForm({ projectId, branches }: { projectId: number; bran
             return (
               <div key={r.key}>
                 <div className="flex items-center gap-2">
-                  <input
-                    name="frameNode"
-                    aria-label={`Frame ${i + 1} link`}
-                    value={r.node}
-                    onChange={(e) => update(r.key, { node: e.target.value })}
-                    placeholder="https://www.figma.com/design/…?node-id=…"
-                    className={`${input} min-w-0 flex-1`}
-                    required
-                  />
+                  {design ? (
+                    <>
+                      <input type="hidden" name="frameNode" value={r.node} />
+                      <img
+                        src={`/designs/${design.id}/picture/${r.key}`}
+                        alt=""
+                        className="h-24 w-24 rounded border border-slate-200 bg-slate-50 object-contain"
+                      />
+                      <span className="min-w-0 flex-1 truncate text-sm">{design.frames[r.key]!.name}</span>
+                    </>
+                  ) : (
+                    <input
+                      name="frameNode"
+                      aria-label={`Frame ${i + 1} link`}
+                      value={r.node}
+                      onChange={(e) => update(r.key, { node: e.target.value })}
+                      placeholder="https://www.figma.com/design/…?node-id=…"
+                      className={`${input} min-w-0 flex-1`}
+                      required
+                    />
+                  )}
                   <span className="text-slate-400">=</span>
                   <input
                     name="frameState"
@@ -110,7 +160,7 @@ export function NewScreenForm({ projectId, branches }: { projectId: number; bran
                     ✕
                   </button>
                 </div>
-                {r.node.trim() && (
+                {!design && r.node.trim() && (
                   <p className={`mt-1 text-xs ${frame ? 'text-green-700' : 'text-red-700'}`}>
                     {!frame
                       ? 'Not a Figma frame link. Right-click the frame → Copy link to selection.'
@@ -123,7 +173,7 @@ export function NewScreenForm({ projectId, branches }: { projectId: number; bran
             );
           })}
         </div>
-        {rows.length < MAX_FRAMES && (
+        {!design && rows.length < MAX_FRAMES && (
           <button
             type="button"
             onClick={add}

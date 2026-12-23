@@ -1,18 +1,61 @@
 'use client';
 
 import { useEffect, useRef } from 'react';
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { cancelFigma, connectFigma, disconnectOwnFigma } from '@/lib/actions';
+import { cancelFigma, connectFigma, disconnectFigmaPlugin, disconnectOwnFigma } from '@/lib/actions';
 import type { FigmaView } from '@/lib/figma';
 import { button } from '@/lib/ui';
 
 const quiet = 'text-sm text-slate-500 hover:text-red-700';
 
 /**
- * Figma on the Accounts page. Connect opens a small window with the person's own Figma app, where they sign in on
+ * Figma on the Accounts page. The plugin is the main way: designs are sent from the person's own Figma. The other
+ * way reads frame links, for a website on the person's own PC.
+ */
+export function FigmaRow({ figma, plugin }: { figma: FigmaView; plugin: boolean }) {
+  return (
+    <li className="py-3">
+      <div className="flex items-center justify-between">
+        <span className="font-medium">Figma</span>
+        <span className="flex items-center gap-3 text-sm">
+          {plugin ? (
+            <>
+              <span className="text-green-700">Connected</span>
+              <Link href="/figma-plugin" className="text-blue-700 hover:underline">
+                Plugin
+              </Link>
+              <form action={disconnectFigmaPlugin}>
+                <button className={quiet}>Disconnect</button>
+              </form>
+            </>
+          ) : (
+            <Link href="/figma-plugin" className={button}>
+              Connect
+            </Link>
+          )}
+        </span>
+      </div>
+      <p className="mt-1 text-sm text-slate-600">
+        {plugin
+          ? 'In Figma: select a frame, open the UI Machine plugin, press Send.'
+          : 'A small plugin in your own Figma sends your designs here.'}
+      </p>
+      <details className="mt-2 text-sm" open={!!figma.login || figma.connected}>
+        <summary className="cursor-pointer text-slate-500">
+          Paste frame links instead (only on this PC)
+        </summary>
+        <FigmaLinks figma={figma} />
+      </details>
+    </li>
+  );
+}
+
+/**
+ * Signing in for frame links. Connect opens a small window with the person's own Figma app, where they sign in on
  * Figma's own page. The window closes by itself once Figma is signed in.
  */
-export function FigmaRow({ figma }: { figma: FigmaView }) {
+function FigmaLinks({ figma }: { figma: FigmaView }) {
   const router = useRouter();
   const { login } = figma;
   const open = !!login && login.state !== 'failed';
@@ -49,9 +92,9 @@ export function FigmaRow({ figma }: { figma: FigmaView }) {
   }, [open, router]);
 
   return (
-    <li className="py-3">
+    <div className="py-2">
       <div className="flex items-center justify-between">
-        <span className="font-medium">Figma</span>
+        <span>Figma sign-in</span>
         <span className="flex items-center gap-3 text-sm">
           {figma.connected && !figma.refused && <span className="text-green-700">Connected</span>}
           {figma.refused && <span className="text-red-700">Figma signed you out</span>}
@@ -112,6 +155,6 @@ export function FigmaRow({ figma }: { figma: FigmaView }) {
           )}
         </div>
       )}
-    </li>
+    </div>
   );
 }

@@ -1,8 +1,9 @@
 import { StopError, type DesignSource, type Logger } from '@uim/core';
-import { DesignTwinSource } from '@uim/design-twin';
+import { DesignTwinSource, SentDesignSource } from '@uim/design-twin';
 import { FigmaSignedOut, type FigmaBoxes } from '@uim/docker-boxes';
 import {
   CHANNEL,
+  designData,
   failOpenFigmaLogins,
   figmaAccount,
   figmaSpacesInUse,
@@ -53,17 +54,20 @@ export class Turns {
 }
 
 /**
- * The Figma a job reads its design with. A website job uses only its requester's own login, never another one.
+ * Where a job's design comes from. A design sent from the plugin is all it needs. Otherwise a website job reads the
+ * frame's link with its requester's own login, never another one.
  * null: a command line job, which has no person and uses the machine's own Figma box.
  */
 export async function figmaFor(
   sql: Sql,
-  job: Pick<JobRow, 'userId'>,
+  job: Pick<JobRow, 'userId' | 'designId'>,
   boxes: Pick<FigmaBoxes, 'open'>,
   turns: Turns,
   ctx: { signal: AbortSignal; log: Pick<Logger, 'info'> },
   source: (baseUrl: string) => DesignSource = (url) => new DesignTwinSource(url),
 ): Promise<DesignSource | null> {
+  const { designId } = job;
+  if (designId) return new SentDesignSource(() => designData(sql, designId));
   if (job.userId === null) return null;
   const account = await figmaAccount(sql, job.userId);
   if (!account) throw new StopError('connect Figma on the Accounts page, then run again.');

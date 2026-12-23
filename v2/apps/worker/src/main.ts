@@ -22,6 +22,7 @@ import {
   SecretStore,
   connect,
   databaseUrl,
+  deleteOldDesigns,
   deleteOldLogs,
   migrate,
   secretsKeySetting,
@@ -211,6 +212,7 @@ async function removeJobFolder(jobsRoot: string, id: string): Promise<void> {
 /** Logs and job folders are kept 90 days after their job finished. */
 async function cleanOld(sql: Sql, jobsRoot: string): Promise<void> {
   await deleteOldLogs(sql, KEEP_DAYS);
+  await deleteOldDesigns(sql, KEEP_DAYS);
   const old = new Set(
     (
       await sql<Array<{ id: string }>>`

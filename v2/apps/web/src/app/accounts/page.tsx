@@ -1,4 +1,5 @@
 import { linkedAccounts } from '@uim/auth';
+import { hasPlugin } from '@uim/store';
 import { disconnectAccount } from '@/lib/actions';
 import { claudeView } from '@/lib/claude';
 import { figmaView } from '@/lib/figma';
@@ -14,10 +15,11 @@ export default async function Accounts({ searchParams }: { searchParams: Promise
   const user = await requireUser();
   const { error } = await searchParams;
   const m = machine();
-  const [linked, claude, figma] = await Promise.all([
+  const [linked, claude, figma, plugin] = await Promise.all([
     linkedAccounts(m.sql, user.id),
     claudeView(user.id),
     figmaView(user.id),
+    hasPlugin(m.sql, user.id),
   ]);
   return (
     <Card title="Connected accounts">
@@ -60,7 +62,7 @@ export default async function Accounts({ searchParams }: { searchParams: Promise
           );
         })}
         <ClaudeRow claude={claude} />
-        <FigmaRow figma={figma} />
+        <FigmaRow figma={figma} plugin={plugin} />
         <li className="flex items-center justify-between py-3 text-slate-400">
           <span>Slack</span>
           <span className="text-sm">later</span>
