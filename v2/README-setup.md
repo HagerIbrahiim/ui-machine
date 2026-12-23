@@ -122,7 +122,7 @@ When the script says **All done**, the website opens.
 ## Step 8: Build your first screen
 
 1. Open <http://localhost:3000> and press **Continue with Bitbucket**.
-2. Press **Accounts**, then **Connect** next to Claude. Open the link, press **Accept**, copy the code, and paste it back.
+2. Press **Accounts**, then **Connect** next to Claude. In the window that opens, press **Accept** and copy the code. Close it and press **Ctrl+V**.
    Your screens count in **your own** Claude usage. You do this again about once a month: the page tells you when.
 3. Press **Add project** and pick your repo.
 4. Open the project > **Build values** and add the private values your project needs to build. Your own copy of the
