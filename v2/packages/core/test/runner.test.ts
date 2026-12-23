@@ -105,7 +105,14 @@ function setup(
             prompts.push(prompt);
             const custom = opts.agent?.(project.repoDir) ?? {};
             if (!opts.agent) writeFileSync(join(project.repoDir, 'common', 'Screen.txt'), 'screen');
-            return { exitCode: 0, finalMessage: 'Built it.', costUsd: 0.5, usageLimited: false, ...custom };
+            return {
+              exitCode: 0,
+              finalMessage: 'Built it.',
+              costUsd: 0.5,
+              usageLimited: false,
+              loginRefused: false,
+              ...custom,
+            };
           },
           dispose: async () => {},
         };
@@ -154,7 +161,9 @@ describe('runJob', () => {
 
     expect(result.status).toBe('done');
     expect(seen).toEqual({ export: '{}', states: 'Won\nLost', extra: false });
-    expect(h.logs.join('\n')).toMatch(/WARNING: Claude changed the machine's measuring files.*design\/export\/1_2\.json/);
+    expect(h.logs.join('\n')).toMatch(
+      /WARNING: Claude changed the machine's measuring files.*design\/export\/1_2\.json/,
+    );
   });
 
   it("keeps Claude's edits to the files it is told to edit", async () => {
@@ -181,7 +190,8 @@ describe('runJob', () => {
     const h = setup({
       adapter: {
         agentEditable: ['design/render/states.txt'],
-        checkAgentEdit: (_path, before, after) => (after.startsWith(before) ? null : 'only lines may be added'),
+        checkAgentEdit: (_path, before, after) =>
+          after.startsWith(before) ? null : 'only lines may be added',
       },
       agent: (repo) => {
         writeFileSync(join(repo, 'common', 'Screen.txt'), 'screen');
@@ -296,6 +306,42 @@ describe('runJob', () => {
   it('passes a usage limit up so the queue can pause', async () => {
     const h = setup({ agent: () => ({ usageLimited: true, finalMessage: 'limit reached' }) });
     await expect(runJob(request(), h.deps)).rejects.toThrow(UsageLimitError);
+  });
+
+  it('stops when Claude refuses the login, and says so to its owner', async () => {
+    let told = 0;
+    const h = setup({ agent: () => ({ loginRefused: true, finalMessage: 'Not logged in' }) });
+    h.deps.claude.refused = async () => void told++;
+    const result = await runJob(request(), h.deps);
+    expect(result.reason).toContain('Connect Claude again on the Accounts page');
+    expect(told).toBe(1);
+    expect(h.prs).toHaveLength(0);
+  });
+
+  it('pushes nothing when a Claude login is in the change, even in a commit Claude made and undid', async () => {
+    const login = 'sk-ant-oat01-abcDEF123456';
+    const changes: Array<(repo: string) => void> = [
+      (repo) => writeFileSync(join(repo, 'common', 'Screen.txt'), `x = "${login}"`),
+      (repo) => {
+        const file = join(repo, 'common', 'Screen.txt');
+        writeFileSync(file, login);
+        sh(repo, 'add', 'common');
+        sh(repo, '-c', 'user.name=c', '-c', 'user.email=c@x', 'commit', '-m', 'one');
+        writeFileSync(file, 'clean');
+      },
+      (repo) => {
+        writeFileSync(join(repo, 'common', 'Screen.txt'), 'clean');
+        sh(repo, 'add', 'common');
+        sh(repo, '-c', 'user.name=c', '-c', 'user.email=c@x', 'commit', '-m', `key ${login}`);
+        writeFileSync(join(repo, 'common', 'Screen.txt'), 'more');
+      },
+    ];
+    for (const change of changes) {
+      const h = setup({ agent: (repo) => (change(repo), {}) });
+      const result = await runJob(request(), h.deps);
+      expect(result.reason).toBe('the change contains a Claude login or key, so nothing was pushed.');
+      expect(sh(h.remote, 'branch', '--list', 'ui-machine/*')).toBe('');
+    }
   });
 
   it('stops when the link is from another Figma file than the open one', async () => {

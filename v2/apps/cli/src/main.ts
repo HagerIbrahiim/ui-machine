@@ -128,6 +128,7 @@ async function runNow(argv: string[]): Promise<number> {
       openFigmaFileKey: () => design.openFileKey(),
       sandbox: new DockerSandbox({
         log,
+        mask: (s) => masker.mask(s),
         jobsRoot,
         jobsVolume: env('UIM_JOBS_VOLUME', 'uim-jobs'),
         gradleVolume: env('UIM_GRADLE_VOLUME', 'uim-gradle-w1'),

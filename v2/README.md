@@ -38,6 +38,10 @@ worker ◄─ final check without Claude ─────────────
 - The build box holds the project's secrets as environment variables and builds on **its own copy** of the
   repo, so build outputs never reach Claude.
 - The agent box has no secrets, no git login, and reaches only Anthropic (through the `egress` proxy).
+- Claude runs on the **requester's own** subscription. They sign in once on the Accounts page; Claude Code itself
+  keeps the login in a Docker volume of that person (`uim-claude-<random id>`), mounted only into their own jobs.
+  One running job per person. A usage limit pauses only that person. Design: [`../docs/design-personal-claude.md`](../docs/design-personal-claude.md).
+- `claude-token` in `UIM_HOME` (from `claude setup-token`) is only for command line jobs, and may be empty.
 - Both boxes are deleted at the end of the job.
 
 ## Run it on this PC

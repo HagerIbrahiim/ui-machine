@@ -3,12 +3,15 @@ import { CancelledError, UsageLimitError, type JobRequest, type JobResult } from
 import {
   KeyRing,
   SecretStore,
+  claudeAccount,
   currentPause,
   enqueue,
   ensureProject,
+  finishClaudeLogin,
   getJob,
   readLogs,
   requestCancel,
+  startClaudeLogin,
   type JobStatus,
   type Sql,
 } from '@uim/store';
@@ -212,6 +215,31 @@ describe.skipIf(!hasDb)('Worker', async () => {
       });
       expect(job.notBefore.getTime()).toBeGreaterThan(Date.now());
       expect(await currentPause(sql)).toMatchObject({ reason: expect.stringContaining('usage limit') });
+    });
+  });
+
+  it("pauses only the requester's jobs when their own usage limit is reached", async () => {
+    const user = async (name: string) =>
+      (await sql<Array<{ id: number }>>`INSERT INTO users (name) VALUES (${name}) RETURNING id::int`)[0]!.id;
+    const [mona, omar] = [await user('Mona'), await user('Omar')];
+    for (const id of [mona, omar]) await finishClaudeLogin(sql, await startClaudeLogin(sql, id), null);
+    const addFor = async (userId: number) => {
+      const r = request();
+      await enqueue(sql, { projectId: project.id, provider: 'local', request: r, userId });
+      return r.id;
+    };
+    const run: JobRunner = async (job) => {
+      if (job.userId === mona) throw new UsageLimitError('resets 3pm (Africa/Cairo)');
+      return done();
+    };
+    await withWorker(run, {}, async () => {
+      const m = await addFor(mona);
+      await waitFor(async () => (await claudeAccount(sql, mona))!.pausedUntil);
+      const o = await addFor(omar);
+      await waitFor(statusIs(sql, o, 'done'));
+      expect(await getJob(sql, m)).toMatchObject({ status: 'queued', attempt: 1 });
+      expect((await getJob(sql, m))!.reason).toContain('your Claude usage limit');
+      expect(await currentPause(sql)).toBeNull();
     });
   });
 

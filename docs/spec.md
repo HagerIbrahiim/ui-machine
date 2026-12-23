@@ -93,7 +93,7 @@ Speed note: the POC was slow because of **polling** and the **Gradle build**, no
 | `DesignSource` | list frames of a page, thumbnails, export frames | Design Twin in the Figma box |
 | `Adapter` | detect stack, list modules, build, render + measure, coding rules for Claude, Docker image, secrets format | `android-compose` (+ a fake adapter for core tests) |
 | `SecretsBox` | save, use at build time, never read back | encrypted table in PostgreSQL (vault later) |
-| `ClaudeAuth` | how the agent box logs in to Claude | one subscription token (API key later = a setting) |
+| `ClaudeAuth` | how the agent box logs in to Claude | each person's own subscription, signed in on the Accounts page ([design](design-personal-claude.md)) |
 
 Every adapter returns the **same measurement format** (Design Twin's `measured.json`), so comparison and report never change.
 
@@ -115,7 +115,7 @@ Every adapter returns the **same measurement format** (Design Twin's `measured.j
 - Per-branch lock: two jobs for the same target branch run one after the other.
 - The Figma box exports one frame set at a time (short; a small internal queue).
 - **Low disk**: the queue pauses below a set free-space limit and shows why on the site.
-- **Claude usage limit**: the queue pauses until the reset; jobs are not failed.
+- **Claude usage limit**: only that person's jobs wait until the reset; jobs are not failed. One running job per person.
 - Job time limit: 90 minutes, then it stops with a clear reason.
 
 ## 5. Security
@@ -216,7 +216,7 @@ Each phase: short plan → user OK → build with tests → really run it → co
 
 | Risk | Effect | What we do |
 |---|---|---|
-| Claude **subscription** used by a shared tool | May not fit Anthropic's terms; one shared usage limit | User to check terms; queue pauses on limit; switch to API key is one setting |
+| Each person's Claude **subscription** used through our site | Anthropic's rules allow signing in to the unmodified Claude Code, but do not settle this exact case | Ask Anthropic before opening it to the team ([two questions](design-personal-claude.md)) |
 | Shared **Figma** machine account | Free seat shared by a team may not fit Figma's terms | User to check; personal "Connect Figma" is in the later list |
 | **Design Twin** is third-party | License for a shared team service unknown; we depend on its updates | User to check the license; it sits behind `DesignSource`, so it can be replaced |
 | Design Twin cannot read the file key | Files matched by name | Two open files with the same name → stop with a clear message |

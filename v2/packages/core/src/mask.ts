@@ -1,10 +1,12 @@
 const MASK = '••••';
 /** Shorter values are too likely to appear by chance and would hide normal text. */
 const MIN_SECRET_LENGTH = 4;
+/** Any Claude login or key. Claude Code renews logins by itself, so their values are not known in advance. */
+const CLAUDE_LOGIN = /sk-ant-[A-Za-z0-9_-]{6,}/g;
 
 /**
  * Replaces every secret value in a text, also in the forms a log can show it:
- * base64, URL-encoded, and JSON-escaped.
+ * base64, URL-encoded, and JSON-escaped. Claude logins are always hidden.
  */
 export class Masker {
   private readonly needles: string[];
@@ -27,6 +29,6 @@ export class Masker {
   mask(text: string): string {
     let out = text;
     for (const needle of this.needles) out = out.split(needle).join(MASK);
-    return out;
+    return out.replace(CLAUDE_LOGIN, MASK);
   }
 }

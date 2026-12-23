@@ -6,11 +6,16 @@ interface ResultEvent {
   is_error?: boolean;
   total_cost_usd?: number;
   api_error_status?: number | null;
+  api_error?: string | null;
 }
 
 const LIMIT = /usage limit|limit reached|out of (extra )?usage|rate.?limit|resets? at/i;
 
-/** Reads Claude Code's stream-json output: its final message, its cost, and whether a usage limit stopped it. */
+/** Claude Code's own words when the login is missing, expired or withdrawn. */
+const REFUSED =
+  /not logged in|please run \/login|oauth token (has )?(expired|been revoked)|invalid authentication/i;
+
+/** Reads Claude Code's stream-json output: its final message, its cost, and whether a usage limit or a refused login stopped it. */
 export function parseAgentStream(lines: string[], exitCode: number): AgentResult {
   let result: ResultEvent | null = null;
   for (const line of lines) {
@@ -23,6 +28,10 @@ export function parseAgentStream(lines: string[], exitCode: number): AgentResult
     }
   }
   const text = result?.result ?? '';
+  const loginRefused =
+    result?.api_error === 'no_credential' ||
+    result?.api_error_status === 401 ||
+    (!!result?.is_error && REFUSED.test(text));
   const usageLimited =
     result?.api_error_status === 429 ||
     (!!result?.is_error && LIMIT.test(text)) ||
@@ -32,5 +41,6 @@ export function parseAgentStream(lines: string[], exitCode: number): AgentResult
     finalMessage: text,
     costUsd: typeof result?.total_cost_usd === 'number' ? result.total_cost_usd : null,
     usageLimited,
+    loginRefused,
   };
 }

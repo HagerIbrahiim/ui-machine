@@ -1,5 +1,5 @@
 import { readFile } from 'node:fs/promises';
-import type { ClaudeAuth, ProjectSecrets, SecretsBox } from '@uim/core';
+import { StopError, type ClaudeAuth, type ProjectSecrets, type SecretsBox } from '@uim/core';
 
 /** `NAME=value` lines; `#` comments and blank lines ignored. */
 export function parseEnvFile(text: string): Record<string, string> {
@@ -27,12 +27,16 @@ export class FileSecretsBox implements SecretsBox {
   }
 }
 
-/** One Claude subscription for the machine (decided 2026-12-20). An API key later is a setting. */
+/** The machine's own Claude token: only for jobs from the command line, and optional. */
 export class FileClaudeAuth implements ClaudeAuth {
   constructor(private readonly tokenFile: string) {}
 
   async env(): Promise<Record<string, string>> {
     const token = (await readFile(this.tokenFile, 'utf8')).trim();
+    if (!token)
+      throw new StopError(
+        'this machine has no Claude token of its own. Command line jobs need one (README.md).',
+      );
     if (process.env.CLAUDE_AUTH === 'api-key') return { ANTHROPIC_API_KEY: token };
     return { CLAUDE_CODE_OAUTH_TOKEN: token };
   }

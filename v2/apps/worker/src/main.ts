@@ -4,9 +4,9 @@ import { hostname } from 'node:os';
 import { join } from 'node:path';
 import { composeAdapter } from '@uim/adapter-compose';
 import { providerToken, providersFromEnv, type Providers } from '@uim/auth';
-import { StopError, forgetCredentials, runJob, type GitProvider } from '@uim/core';
+import { StopError, forgetCredentials, runJob, type ClaudeAuth, type GitProvider } from '@uim/core';
 import { DesignTwinSource } from '@uim/design-twin';
-import { DockerSandbox } from '@uim/docker-boxes';
+import { ClaudeLoginBoxes, DockerSandbox } from '@uim/docker-boxes';
 import { LocalGitProvider } from '@uim/git-local';
 import { FileClaudeAuth } from '@uim/cli/local';
 import { ProviderAuthError, repoGit, type ProviderId } from '@uim/providers';
@@ -20,6 +20,7 @@ import {
   secretsKeySetting,
   type Sql,
 } from '@uim/store';
+import { ClaudeLogins, claudeFor } from './claude.ts';
 import { Worker } from './worker.ts';
 
 /** Every setting comes from the environment, so the same image runs on a PC or a server. */
@@ -41,7 +42,18 @@ async function main(): Promise<void> {
   const providers = providersFromEnv(new URL('http://localhost'));
   const timeLimitMs = Number(env('UIM_JOB_MINUTES', '90')) * 60_000;
   const jobsRoot = env('UIM_JOBS_ROOT', '/jobs');
-  const claude = new FileClaudeAuth(env('UIM_CLAUDE_TOKEN_FILE', '/run/secrets/claude-token'));
+  // Only for command line jobs. Website jobs run on their requester's own Claude.
+  const machineClaude = new FileClaudeAuth(env('UIM_CLAUDE_TOKEN_FILE', '/run/secrets/claude-token'));
+  const agentImage = env('UIM_AGENT_IMAGE', 'uim-agent');
+  const egressContainer = env('UIM_EGRESS_CONTAINER', 'uim-egress');
+  const egressPort = Number(env('UIM_EGRESS_PORT', '3128'));
+  const claudeBoxes = new ClaudeLoginBoxes({
+    image: agentImage,
+    egressContainer,
+    egressPort,
+    volumePrefix: env('UIM_CLAUDE_VOLUME_PREFIX', 'uim-claude-'),
+  });
+  const claudeLogins = new ClaudeLogins({ sql, keys, boxes: claudeBoxes });
   const design = new DesignTwinSource(env('UIM_FIGMA_BOX_URL', 'http://figma:7080'));
   const diskPath = env('UIM_DISK_CHECK_PATH', jobsRoot);
   const gradlePrefix = env('UIM_GRADLE_VOLUME_PREFIX', 'uim-gradle-w');
@@ -51,7 +63,7 @@ async function main(): Promise<void> {
     store,
     name: env('UIM_WORKER_NAME', hostname()),
     slots: Number(env('UIM_SLOTS', '2')),
-    alwaysMasked: Object.values(await claude.env()),
+    alwaysMasked: await machineClaude.env().then(Object.values<string>, () => []),
     timeLimitMs,
     minFreeBytes: Number(env('UIM_MIN_FREE_GB', '20')) * 1e9,
     freeBytes: async () => {
@@ -62,8 +74,12 @@ async function main(): Promise<void> {
       // A job that runs again (after a restart) starts from a clean folder.
       if (job.attempt > 1) await removeJobFolder(jobsRoot, job.id);
       let git: Awaited<ReturnType<typeof gitFor>>;
+      let claude: ClaudeAuth;
       try {
         git = await gitFor(sql, keys, providers, job, jobsRoot, timeLimitMs);
+        claude = await claudeFor(sql, job, git.website && job.userId === null, machineClaude, (s) =>
+          claudeBoxes.volume(s),
+        );
       } catch (e) {
         if (!(e instanceof StopError)) throw e;
         ctx.log.step(`STOPPED: ${e.reason}`);
@@ -83,13 +99,14 @@ async function main(): Promise<void> {
           openFigmaFileKey: () => design.openFileKey(),
           sandbox: new DockerSandbox({
             log: ctx.log,
+            mask: ctx.mask,
             jobsRoot,
             jobsVolume: env('UIM_JOBS_VOLUME', 'uim-jobs'),
             gradleVolume: `${gradlePrefix}${ctx.slot}`,
             gradleReadOnlyCache: process.env.UIM_GRADLE_RO_CACHE || undefined,
-            agentImage: env('UIM_AGENT_IMAGE', 'uim-agent'),
-            egressContainer: env('UIM_EGRESS_CONTAINER', 'uim-egress'),
-            egressPort: Number(env('UIM_EGRESS_PORT', '3128')),
+            agentImage,
+            egressContainer,
+            egressPort,
             selfContainer: process.env.UIM_SELF_CONTAINER || hostname(),
           }),
         });
@@ -115,10 +132,13 @@ async function main(): Promise<void> {
       stopping = true;
       console.log(`${signal}: stopping; running jobs go back to the queue`);
       void worker.stop();
+      void claudeLogins.stop();
     });
   }
+  await claudeLogins.start();
   await worker.start();
   clearInterval(daily);
+  await claudeLogins.stop();
   await sql.end();
 }
 
@@ -133,12 +153,12 @@ async function gitFor(
   job: { id: string; projectId: number },
   jobsRoot: string,
   timeLimitMs: number,
-): Promise<{ provider: GitProvider; token?: string }> {
+): Promise<{ provider: GitProvider; token?: string; website: boolean }> {
   const [row] = await sql<Array<{ provider: string; userId: number | null }>>`
     SELECT p.provider, j.user_id::int AS "userId" FROM jobs j JOIN projects p ON p.id = j.project_id
     WHERE j.id = ${job.id}`;
   if (!row || row.provider === 'local') {
-    return { provider: new LocalGitProvider(join(jobsRoot, job.id, 'pull-request')) };
+    return { provider: new LocalGitProvider(join(jobsRoot, job.id, 'pull-request')), website: false };
   }
   const id = row.provider as ProviderId;
   const label = id === 'github' ? 'GitHub' : 'Bitbucket';
@@ -157,7 +177,7 @@ async function gitFor(
     throw e;
   }
   if (!token) throw new StopError(`connect ${label} on the Accounts page, then run again.`);
-  return { provider: repoGit(id, token), token };
+  return { provider: repoGit(id, token), token, website: true };
 }
 
 async function removeJobFolder(jobsRoot: string, id: string): Promise<void> {

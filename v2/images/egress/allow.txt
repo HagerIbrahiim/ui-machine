@@ -1,4 +1,5 @@
 ^api\.anthropic\.com$
 ^console\.anthropic\.com$
 ^claude\.ai$
+^platform\.claude\.com$
 ^statsig\.anthropic\.com$

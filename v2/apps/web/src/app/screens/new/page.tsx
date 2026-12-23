@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import { hasClaude } from '@/lib/claude';
 import { machine } from '@/lib/server';
 import { requireUser } from '@/lib/session';
 import { Card, ProviderTag, button } from '@/lib/ui';
@@ -21,6 +22,19 @@ export default async function NewScreen({ searchParams }: { searchParams: Promis
         </p>
         <Link href="/projects/add" className={button}>
           Add project
+        </Link>
+      </Card>
+    );
+  }
+
+  if (!(await hasClaude(user.id))) {
+    return (
+      <Card title="New screen">
+        <p className="mb-3 text-sm text-slate-600">
+          Connect Claude first: your screens are built with your own Claude subscription.
+        </p>
+        <Link href="/accounts" className={button}>
+          Connect Claude
         </Link>
       </Card>
     );

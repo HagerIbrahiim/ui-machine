@@ -58,6 +58,8 @@ services:
       UIM_JOBS_VOLUME: ${UIM_NAME:-uim}-jobs
       UIM_GRADLE_VOLUME_PREFIX: ${UIM_NAME:-uim}-gradle-w
       UIM_EGRESS_CONTAINER: ${UIM_NAME:-uim}-egress
+      # Each person's own Claude login, one volume per person.
+      UIM_CLAUDE_VOLUME_PREFIX: ${UIM_NAME:-uim}-claude-
       UIM_GRADLE_RO_CACHE: '${GRADLE_CACHE:-}'
       UIM_FIGMA_BOX_URL: http://figma:7080
       UIM_SELF_CONTAINER: ${UIM_NAME:-uim}-worker
@@ -132,6 +134,7 @@ services:
 secrets:
   db-password: { file: '${UIM_HOME}/db-password' }
   secrets-key: { file: '${UIM_HOME}/secrets-key' }
+  # Only for jobs from the command line. An empty file is fine: website jobs use each person's own Claude.
   claude-token: { file: '${CLAUDE_TOKEN_FILE:?set CLAUDE_TOKEN_FILE in v2/.env}' }
   # The OAuth apps' secrets. An empty file turns that login off.
   github-client-secret: { file: '${UIM_HOME}/github-client-secret' }

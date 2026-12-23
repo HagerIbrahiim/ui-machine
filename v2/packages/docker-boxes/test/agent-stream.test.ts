@@ -12,7 +12,13 @@ describe('parseAgentStream', () => {
       ],
       0,
     );
-    expect(r).toEqual({ exitCode: 0, finalMessage: '**What I built**', costUsd: 1.02, usageLimited: false });
+    expect(r).toEqual({
+      exitCode: 0,
+      finalMessage: '**What I built**',
+      costUsd: 1.02,
+      usageLimited: false,
+      loginRefused: false,
+    });
   });
 
   it('spots a usage limit', () => {
@@ -26,6 +32,25 @@ describe('parseAgentStream', () => {
       parseAgentStream([line({ type: 'result', is_error: true, api_error_status: 429, result: 'x' })], 1)
         .usageLimited,
     ).toBe(true);
+  });
+
+  it('spots a refused login, and does not call it a usage limit', () => {
+    const events = [
+      { is_error: true, api_error: 'no_credential', result: 'Not logged in · Please run /login' },
+      { is_error: true, api_error_status: 401, result: 'x' },
+      { is_error: true, result: 'OAuth token has expired' },
+    ];
+    for (const e of events)
+      expect(parseAgentStream([line({ type: 'result', ...e })], 1)).toMatchObject({
+        loginRefused: true,
+        usageLimited: false,
+      });
+    expect(
+      parseAgentStream(
+        [line({ type: 'result', is_error: false, result: 'built the Not logged in state' })],
+        0,
+      ).loginRefused,
+    ).toBe(false);
   });
 
   it('does not call a normal message about limits a usage limit', () => {

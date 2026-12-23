@@ -8,7 +8,8 @@ It runs on your PC, with your own accounts.
 ## Before you start
 
 - Linux on an Intel or AMD PC (not ARM), 16 GB of memory or more, 40 GB free
-- [Git](https://git-scm.com/downloads) and [Claude Code](https://code.claude.com/docs), signed in
+- [Git](https://git-scm.com/downloads)
+- A paid Claude subscription (Pro or higher)
 - **Write** access to your project on Bitbucket
 - A Figma account that can open the design file
 
@@ -107,10 +108,9 @@ It asks for:
 |---|---|
 | Client ID | Copy the **Client ID** that Bitbucket generated at the end of step 4 |
 | Secret | Copy the **Secret** from the same page. Nothing shows while you paste: just press Enter |
-| Claude token | Sign in in the browser, copy the token, paste it |
 | Link of your project's whole Figma file | The address of **your copy** from step 5. It is the whole file, not one screen (you can delete `?node-id=...` and what follows) |
 
-The Claude token stays hidden too. Then it builds everything: **20 to 40 minutes** the first time. Leave it open.
+Then it builds everything: **20 to 40 minutes** the first time. Leave it open.
 
 ## Step 7: Sign in to Figma
 
@@ -127,8 +127,10 @@ When the script says **All done**, the website opens.
 ## Step 8: Build your first screen
 
 1. Open <http://localhost:3000> and press **Continue with Bitbucket**.
-2. Press **Add project** and pick your repo.
-3. Open the project > **Build values** and add the private values your project needs to build. Your own copy of the
+2. Press **Accounts**, then **Connect** next to Claude. Open the link, press **Accept**, copy the code, and paste it back.
+   Your screens count in **your own** Claude usage. You do this again about once a month: the page tells you when.
+3. Press **Add project** and pick your repo.
+4. Open the project > **Build values** and add the private values your project needs to build. Your own copy of the
    project already has them, in the file `local.properties`. For **Mobil Care**, add these three:
 
    | Name to type | Copy its value from this line of `local.properties` | Tick "Not secret"? |
@@ -140,7 +142,7 @@ When the script says **All done**, the website opens.
    Type the names in **capital letters**, exactly as in the first column. `authToken` does not work, `AUTH_TOKEN` does.
    Copy only what comes after the `=`. Only an **admin** of the repo on Bitbucket can add them.
 
-4. Press **New screen** and fill in:
+5. Press **New screen** and fill in:
 
    | Field | Value |
    |---|---|
@@ -150,7 +152,7 @@ When the script says **All done**, the website opens.
    | Screen name | For example `Reward Screen` |
    | Module | For example `common` or `common:ui` |
 
-5. Press **Build**. At the end you get the pull request link.
+6. Press **Build**. At the end you get the pull request link.
 
 ---
 

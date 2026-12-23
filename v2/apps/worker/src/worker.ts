@@ -14,6 +14,7 @@ import {
   finish,
   getJob,
   heartbeat,
+  pauseClaude,
   pauseMachine,
   recoverStale,
   requeue,
@@ -32,7 +33,8 @@ export interface SlotContext {
   signal: AbortSignal;
   /** Masked, and stored line by line. */
   log: Logger;
-  masker: Masker;
+  /** Hides every secret known so far, for text that does not go through `log`. */
+  mask: (text: string) => string;
   /** Masks more values in this job's logs from now on (e.g. the requester's git token). */
   maskAlso: (values: string[]) => void;
   /** Decrypted for this job's build box only. */
@@ -48,7 +50,7 @@ export interface WorkerOptions {
   name: string;
   slots: number;
   run: JobRunner;
-  /** Values masked in every job's logs on top of the project's secrets (the Claude login). */
+  /** Values masked in every job's logs on top of the project's secrets (the machine's own Claude token). */
   alwaysMasked?: string[];
   timeLimitMs: number;
   /** A slot takes no new job while free disk is under this. */
@@ -204,7 +206,14 @@ export class Worker {
         maskList = [...maskList, ...values];
         masker = new Masker(maskList);
       };
-      const result = await this.o.run(job, { slot, signal, log, masker, maskAlso, secrets });
+      const result = await this.o.run(job, {
+        slot,
+        signal,
+        log,
+        mask: (s) => masker.mask(s),
+        maskAlso,
+        secrets,
+      });
       await writer.flush();
       await finish(
         sql,
@@ -262,9 +271,13 @@ export class Worker {
     }
     if (e instanceof UsageLimitError) {
       const until = resetTime(e.detail);
-      const note = `Claude usage limit reached; every job waits until ${until.toISOString()}`;
+      const own = job.userId !== null;
+      const note = own
+        ? `your Claude usage limit is reached; your screens wait until ${until.toISOString()}`
+        : `Claude usage limit reached; every job waits until ${until.toISOString()}`;
       log.step(`PAUSED: ${note}`);
-      await pauseMachine(sql, until, note);
+      if (own) await pauseClaude(sql, job.userId!, until);
+      else await pauseMachine(sql, until, note);
       await requeue(sql, job.id, until, note, owner);
       return;
     }

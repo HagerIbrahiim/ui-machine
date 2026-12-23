@@ -3,7 +3,7 @@ import { loadProjectSettings, type ProjectSettings } from './config.ts';
 import { CancelledError, StopError, UsageLimitError } from './errors.ts';
 import { forbiddenChanges } from './forbidden.ts';
 import { figmaFileKey, guessLocale, slug, validateFrames } from './frames.ts';
-import { changedPaths, cloneBranch, excludeLocally, git, pushFilesToBranch } from './git.ts';
+import { addsClaudeLogin, changedPaths, cloneBranch, excludeLocally, git, pushFilesToBranch } from './git.ts';
 import type { Logger } from './logger.ts';
 import { buildPrompt } from './prompt.ts';
 import { pullRequestBody, renderSummary } from './report.ts';
@@ -140,6 +140,7 @@ export async function runJob(req: JobRequest, deps: RunnerDeps): Promise<JobResu
       project,
       secrets: await deps.secrets.forProject(req.repo),
       claudeEnv: await deps.claude.env(),
+      claudeVolume: deps.claude.volume,
     });
     step('first build (the project must build before any change)');
     const first = await boxes.firstBuild();
@@ -176,6 +177,12 @@ export async function runJob(req: JobRequest, deps: RunnerDeps): Promise<JobResu
     );
     costUsd = agent.costUsd;
     decisions = agent.finalMessage;
+    if (agent.loginRefused) {
+      await deps.claude.refused?.();
+      throw new StopError(
+        'Claude refused the login. Connect Claude again on the Accounts page, then run again.',
+      );
+    }
     if (agent.usageLimited) throw new UsageLimitError(agent.finalMessage.slice(0, 200));
     if (/^\s*STOPPED:/i.test(agent.finalMessage)) {
       throw new StopError(
@@ -228,6 +235,9 @@ export async function runJob(req: JobRequest, deps: RunnerDeps): Promise<JobResu
       '-m',
       `Built by UI Machine for ${req.requester}.`,
     ]);
+    // Claude can read its own login, so nothing it wrote leaves before this check.
+    if (await addsClaudeLogin(repoDir, baseSha))
+      throw new StopError('the change contains a Claude login or key, so nothing was pushed.');
     await git(repoDir, ['push', '--quiet', 'origin', `HEAD:refs/heads/${branch}`]);
 
     const outDir = join(deps.jobsRoot, req.id, 'out');

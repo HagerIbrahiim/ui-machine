@@ -74,18 +74,10 @@ good 'Bitbucket secret saved'
 # ----------------------------------------------------------------------------------------------------
 step 'Claude'
 
-claude_file=$home/claude-token; redo=y
-if [ -s "$claude_file" ]; then read -rp '  A Claude token is already saved. Make a new one? (y/N): ' redo; fi
-if [[ $redo == [yY]* ]]; then
-  command -v claude >/dev/null || stop 'Claude Code is not installed. Get it from https://code.claude.com/docs, then run this again.'
-  say 'Sign in in the browser, then copy the long token it prints (starts with sk-ant-).'
-  claude setup-token
-  ask_secret 'Paste the token (hidden)'
-  [ -n "$REPLY" ] || stop 'The Claude token is needed: the machine uses your Claude subscription.'
-  [[ $REPLY == sk-ant-* ]] || warn 'This does not look like a Claude token (it should start with sk-ant-). Saved anyway.'
-  printf '%s' "$REPLY" > "$claude_file"
-fi
-good 'Claude token saved'
+# Only jobs from the command line use this file, so it may be empty. Never overwrite one that is there.
+claude_file=$home/claude-token
+[ -e "$claude_file" ] || : > "$claude_file"
+good 'Nothing to do now: you connect your own Claude on the website, on the Accounts page'
 
 # ----------------------------------------------------------------------------------------------------
 step 'Figma file (README-setup-linux.md, step 5)'

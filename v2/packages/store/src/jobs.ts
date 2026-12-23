@@ -7,11 +7,18 @@ export type JobStatus =
 export const FINISHED: readonly JobStatus[] = ['done', 'stopped', 'cancelled', 'failed'];
 
 /** Channels for PostgreSQL LISTEN/NOTIFY: workers wake on new jobs, followers on new log lines. */
-export const CHANNEL = { jobs: 'uim_jobs', cancel: 'uim_cancel', logs: 'uim_logs' } as const;
+export const CHANNEL = {
+  jobs: 'uim_jobs',
+  cancel: 'uim_cancel',
+  logs: 'uim_logs',
+  claude: 'uim_claude',
+} as const;
 
 export interface JobRow {
   id: string;
   projectId: number;
+  /** Who asked on the website. null for a job from the command line. */
+  userId: number | null;
   requester: string;
   lockKey: string;
   request: JobRequest;
@@ -29,7 +36,7 @@ export interface JobRow {
 }
 
 const COLUMNS = (sql: Sql) => sql`
-  id, project_id::int AS "projectId", requester, lock_key AS "lockKey", request, status, step, reason, result,
+  id, project_id::int AS "projectId", user_id::int AS "userId", requester, lock_key AS "lockKey", request, status, step, reason, result,
   cost_estimate_usd::float AS "costEstimateUsd", attempt, worker, not_before AS "notBefore",
   created_at AS "createdAt", started_at AS "startedAt", finished_at AS "finishedAt"`;
 
@@ -62,9 +69,10 @@ export async function enqueue(
 }
 
 /**
- * Takes the oldest ready job, or null. Ready means: queued, its time has come, the machine is not paused, and no
- * job with the same lock key is running. Two workers never get the same job (SKIP LOCKED), and the unique index
- * on running lock keys settles the rare race between two jobs of the same branch.
+ * Takes the oldest ready job, or null. Ready means: queued, its time has come, the machine is not paused, no
+ * job with the same lock key is running, and its person is not paused and has no other job running. Two workers
+ * never get the same job (SKIP LOCKED), and the unique indexes on running jobs settle the rare race between two
+ * jobs of the same branch or person.
  */
 export async function takeNext(sql: Sql, worker: string): Promise<JobRow | null> {
   try {
@@ -76,13 +84,15 @@ export async function takeNext(sql: Sql, worker: string): Promise<JobRow | null>
         WHERE j.status = 'queued' AND j.not_before <= now()
           AND NOT EXISTS (SELECT 1 FROM machine_pause p WHERE p.until > now())
           AND NOT EXISTS (SELECT 1 FROM jobs r WHERE r.lock_key = j.lock_key AND r.status IN ('running', 'cancel_requested'))
+          AND NOT EXISTS (SELECT 1 FROM jobs r WHERE r.user_id = j.user_id AND r.status IN ('running', 'cancel_requested'))
+          AND NOT EXISTS (SELECT 1 FROM claude_accounts a WHERE a.user_id = j.user_id AND a.paused_until > now())
         ORDER BY j.created_at
         FOR UPDATE SKIP LOCKED
         LIMIT 1)
       RETURNING ${COLUMNS(sql)}`;
     return row ?? null;
   } catch (e) {
-    if ((e as { code?: string }).code === '23505') return null; // the same branch was taken a moment ago
+    if ((e as { code?: string }).code === '23505') return null; // the same branch or person was taken a moment ago
     throw e;
   }
 }
@@ -178,7 +188,7 @@ export async function recoverStale(sql: Sql, staleSeconds: number, maxAttempts =
   return rows.map((r) => r.id);
 }
 
-/** The whole machine waits until `until` (Claude's usage limit resets). */
+/** The whole machine waits until `until` (the machine's own Claude token, used by command line jobs, hit its limit). */
 export async function pauseMachine(sql: Sql, until: Date, reason: string): Promise<void> {
   await sql`
     INSERT INTO machine_pause (id, until, reason) VALUES (1, ${until}, ${reason})

@@ -136,6 +136,8 @@ export interface AgentResult {
   finalMessage: string;
   costUsd: number | null;
   usageLimited: boolean;
+  /** Claude did not accept the login: missing, expired or withdrawn. */
+  loginRefused: boolean;
 }
 
 export interface JobBoxes {
@@ -153,6 +155,8 @@ export interface Sandbox {
     project: ProjectInfo;
     secrets: ProjectSecrets;
     claudeEnv: Record<string, string>;
+    /** Volume with the requester's own Claude login. */
+    claudeVolume?: string;
   }): Promise<JobBoxes>;
 }
 
@@ -180,6 +184,10 @@ export function maskedValues(s: ProjectSecrets): string[] {
 export interface ClaudeAuth {
   /** Environment for the agent box to log in to Claude. */
   env(): Promise<Record<string, string>>;
+  /** Volume with a person's own login, instead of a token in `env`. */
+  volume?: string;
+  /** Told when Claude refuses this login. */
+  refused?(): Promise<void>;
 }
 
 // ---------------------------------------------------------------- results

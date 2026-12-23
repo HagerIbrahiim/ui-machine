@@ -16,13 +16,17 @@ import {
   type Sandbox,
 } from '@uim/core';
 import { parseAgentStream } from './agent-stream.ts';
+import { CLAUDE_DIR, claudeEnv as claudeBoxEnv } from './claude-login.ts';
 import { removeLeftovers } from './leftovers.ts';
 
 export { parseAgentStream } from './agent-stream.ts';
+export { ClaudeLoginBoxes, ClaudeLoginFailed } from './claude-login.ts';
 
 export interface DockerSandboxOptions {
   docker?: Docker;
   log: Logger;
+  /** Hides secrets in everything Claude writes: its saved log and its final message. */
+  mask: (text: string) => string;
   /** Named volume holding every job folder. */
   jobsVolume: string;
   /** Where this process sees that volume (the runner's jobsRoot). */
@@ -48,7 +52,8 @@ const EGRESS_ALIAS = 'egress';
  * Two containers per job, on a private network with no internet:
  *  - build box: the adapter's image, the project's secrets as env vars, its own copy of the repo,
  *    internet for downloading libraries (also on the default bridge network);
- *  - agent box: Claude Code, the repo, no secrets, no git credentials, internet only through the proxy.
+ *  - agent box: Claude Code, the repo, the requester's own Claude login, no secrets, no git credentials,
+ *    internet only through the proxy.
  * Both are removed at the end.
  */
 export class DockerSandbox implements Sandbox {
@@ -59,7 +64,7 @@ export class DockerSandbox implements Sandbox {
   }
 
   async start(opts: Parameters<Sandbox['start']>[0]): Promise<JobBoxes> {
-    const { jobId, adapter, secrets, claudeEnv } = opts;
+    const { jobId, adapter, secrets, claudeEnv, claudeVolume } = opts;
     const o = this.o;
     const name = `uim-${jobId}`.toLowerCase().replace(/[^a-z0-9_.-]/g, '-');
     // The worker joins every running job's network, where each build box is called `build`. So the worker
@@ -145,20 +150,21 @@ export class DockerSandbox implements Sandbox {
         WorkingDir: AGENT_REPO_DIR,
         Env: [
           ...Object.entries(claudeEnv).map(([k, v]) => `${k}=${v}`),
-          `HTTPS_PROXY=http://${EGRESS_ALIAS}:${o.egressPort}`,
-          `HTTP_PROXY=http://${EGRESS_ALIAS}:${o.egressPort}`,
+          ...claudeBoxEnv(o.egressPort),
           `NO_PROXY=${BUILD_ALIAS}`,
           `BUILD_URL=http://${BUILD_ALIAS}:${BUILD_SERVER_PORT}`,
           `BUILD_TOKEN=${token}`,
-          'IS_SANDBOX=1',
-          'DISABLE_AUTOUPDATER=1',
-          'DISABLE_TELEMETRY=1',
-          'DISABLE_ERROR_REPORTING=1',
           'BASH_DEFAULT_TIMEOUT_MS=3600000',
           'BASH_MAX_TIMEOUT_MS=3600000',
         ],
         HostConfig: {
-          Mounts: [sub('repo', AGENT_REPO_DIR, false), sub('out', AGENT_OUT_DIR, true)],
+          Mounts: [
+            sub('repo', AGENT_REPO_DIR, false),
+            sub('out', AGENT_OUT_DIR, true),
+            ...(claudeVolume
+              ? [{ Type: 'volume' as const, Source: claudeVolume, Target: CLAUDE_DIR, ReadOnly: false }]
+              : []),
+          ],
           NetworkMode: name,
           Memory: 4 * 1024 ** 3,
           Init: true,
@@ -174,6 +180,7 @@ export class DockerSandbox implements Sandbox {
       }
       await build.start();
       await agent.start();
+      if (claudeVolume) await keepOnlyLogin(agent);
       await waitForBuildBox();
     } catch (e) {
       await dispose();
@@ -237,6 +244,7 @@ export class DockerSandbox implements Sandbox {
           '--output-format',
           'stream-json',
           '--verbose',
+          '--strict-mcp-config',
           '--permission-mode',
           'acceptEdits',
           '--add-dir',
@@ -271,7 +279,7 @@ export class DockerSandbox implements Sandbox {
           while ((nl = buffered.indexOf('\n')) >= 0) {
             const line = buffered.slice(0, nl);
             buffered = buffered.slice(nl + 1);
-            lines.push(line);
+            lines.push(o.mask(line));
             const shown = describeEvent(line);
             if (shown) log.info(shown);
           }
@@ -286,7 +294,7 @@ export class DockerSandbox implements Sandbox {
         const timer = setTimeout(() => resolve(true), agentTimeout);
         stream.on('end', () => (clearTimeout(timer), resolve(false)));
       });
-      if (buffered) lines.push(buffered);
+      if (buffered) lines.push(o.mask(buffered));
       await writeFile(join(jobDir, 'claude.jsonl'), lines.join('\n'));
       if (timedOut) {
         await agentContainer.kill().catch(() => undefined);
@@ -295,6 +303,7 @@ export class DockerSandbox implements Sandbox {
           finalMessage: 'STOPPED: Claude took longer than the time limit.',
           costUsd: null,
           usageLimited: false,
+          loginRefused: false,
         };
       }
       const { ExitCode } = await exec.inspect();
@@ -308,6 +317,30 @@ export class DockerSandbox implements Sandbox {
       dispose,
     };
   }
+}
+
+/**
+ * A person's volume outlives the job. Only the login may: settings, hooks and chats an earlier job left there
+ * must not reach this one.
+ */
+async function keepOnlyLogin(agent: Docker.Container): Promise<void> {
+  const exec = await agent.exec({
+    Cmd: [
+      'find',
+      ...[CLAUDE_DIR, '-mindepth', '1', '-maxdepth', '1', '!', '-name', '.credentials.json'],
+      ...['-exec', 'rm', '-rf', '{}', '+'],
+    ],
+    AttachStdout: true,
+    AttachStderr: true,
+  });
+  const stream = await exec.start({});
+  await new Promise<void>((resolve, reject) => {
+    stream.on('end', resolve);
+    stream.on('error', reject);
+    stream.resume();
+  });
+  const { ExitCode } = await exec.inspect();
+  if (ExitCode !== 0) throw new Error("could not clean the person's Claude folder");
 }
 
 /** A short line for the live log per Claude event: what it says and which tool it uses. */

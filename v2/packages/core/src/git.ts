@@ -36,6 +36,15 @@ export function forgetCredentials(repoDir: string): void {
   credentials.delete(resolve(repoDir));
 }
 
+/** True when a commit after `base` adds or removes a Claude login or key, in any file or in its message. */
+export async function addsClaudeLogin(repoDir: string, base: string): Promise<boolean> {
+  const range = `${base}..HEAD`;
+  const shape = 'sk-ant-[A-Za-z0-9]';
+  const inFiles = await git(repoDir, ['log', '--format=%H', '--text', `-G${shape}`, range]);
+  const inMessages = await git(repoDir, ['log', '--format=%H', `--grep=${shape}`, range]);
+  return inFiles !== '' || inMessages !== '';
+}
+
 export async function git(cwd: string, args: string[]): Promise<string> {
   const secret = NETWORK.has(args[0] ?? '') ? credentials.get(resolve(cwd)) : undefined;
   if (secret) args = args.map((a) => (a === 'origin' ? secret : a));

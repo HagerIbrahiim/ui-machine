@@ -3,7 +3,7 @@
 #   cd <the folder you got>\v2
 #   powershell -ExecutionPolicy Bypass -File .\setup.ps1
 #
-# It checks the PC, asks for your Bitbucket app, Claude token and Figma file, makes the private files,
+# It checks the PC, asks for your Bitbucket app and Figma file, makes the private files,
 # writes v2\.env, then builds and starts everything. Safe to run again: it keeps what is already there
 # unless you type a new value. It never prints a secret.
 #
@@ -161,21 +161,9 @@ else { Stop-Setup 'The Bitbucket secret is needed to log in.' }
 Step 'Claude'
 
 $claudeFile = Join-Path $uimHome 'claude-token'
-$have = (Test-Path $claudeFile) -and ((Get-Item $claudeFile).Length -gt 0)
-if ($have) { $redo = Read-Host '  A Claude token is already saved. Make a new one? (y/N)' } else { $redo = 'y' }
-if ($redo -match '^[yY]') {
-  if (Get-Command claude -ErrorAction SilentlyContinue) {
-    Say '  Running "claude setup-token". Sign in in the browser, then copy the long token it prints (starts with sk-ant-).'
-    claude setup-token
-  } else {
-    Warn 'Claude Code is not installed here. Install it from https://code.claude.com/docs, run "claude setup-token", copy the token.'
-  }
-  $token = Ask-Secret '  Paste the token (hidden)'
-  if (-not $token) { Stop-Setup 'The Claude token is needed: the machine uses your Claude subscription.' }
-  if ($token -notmatch '^sk-ant-') { Warn 'This does not look like a Claude token (it should start with sk-ant-). Saved anyway.' }
-  Write-Private $claudeFile $token
-  Good 'Saved the Claude token'
-} else { Good 'Kept the saved Claude token' }
+# Only jobs from the command line use this file, so it may be empty. Never overwrite one that is there.
+if (-not (Test-Path $claudeFile)) { Write-Private $claudeFile '' }
+Good 'Nothing to do now: you connect your own Claude on the website, on the Accounts page'
 
 # ---------------------------------------------------------------------------------------------------
 Step 'Figma file (README-setup.md, step 5)'

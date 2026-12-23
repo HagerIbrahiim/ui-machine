@@ -1,8 +1,10 @@
 import { linkedAccounts } from '@uim/auth';
 import { disconnectAccount } from '@/lib/actions';
+import { claudeView } from '@/lib/claude';
 import { machine } from '@/lib/server';
 import { requireUser } from '@/lib/session';
 import { Card, ErrorNote, button } from '@/lib/ui';
+import { ClaudeRow } from './claude-row';
 
 export const dynamic = 'force-dynamic';
 
@@ -10,12 +12,12 @@ export default async function Accounts({ searchParams }: { searchParams: Promise
   const user = await requireUser();
   const { error } = await searchParams;
   const m = machine();
-  const linked = await linkedAccounts(m.sql, user.id);
+  const [linked, claude] = await Promise.all([linkedAccounts(m.sql, user.id), claudeView(user.id)]);
   return (
     <Card title="Connected accounts">
       <ErrorNote error={error} />
       <p className="mb-4 text-sm text-slate-600">
-        Log in with any of them; they all open this same UI Machine account.
+        Log in with GitHub or Bitbucket; both open this same UI Machine account.
       </p>
       <ul className="divide-y divide-slate-100">
         {Object.values(m.providers).map((p) => {
@@ -51,6 +53,7 @@ export default async function Accounts({ searchParams }: { searchParams: Promise
             </li>
           );
         })}
+        <ClaudeRow claude={claude} />
         <li className="flex items-center justify-between py-3 text-slate-400">
           <span>Figma, Slack</span>
           <span className="text-sm">later</span>

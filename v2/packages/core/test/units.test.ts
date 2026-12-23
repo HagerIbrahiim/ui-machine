@@ -28,6 +28,12 @@ describe('Masker', () => {
     const m = new Masker(['abcd', 'abcdefgh']);
     expect(m.mask('x abcdefgh y')).toBe('x •••• y');
   });
+
+  it('always hides Claude logins, also ones it was never told about', () => {
+    expect(new Masker([]).mask('a "sk-ant-oat01-ab_C-9xyz" and sk-ant- alone')).toBe(
+      'a "••••" and sk-ant- alone',
+    );
+  });
 });
 
 describe('maskedValues', () => {

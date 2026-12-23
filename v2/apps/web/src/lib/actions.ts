@@ -5,7 +5,17 @@ import { redirect } from 'next/navigation';
 import { LoginRefused, NotAllowed, SESSION_COOKIE, deleteSession, disconnect } from '@uim/auth';
 import type { JobRequest } from '@uim/core';
 import type { ProviderId } from '@uim/providers';
-import { enqueue, newJobId, requestCancel } from '@uim/store';
+import {
+  cancelClaudeLogin,
+  disconnectClaude,
+  enqueue,
+  newJobId,
+  requestCancel,
+  sendClaudeCode,
+  startClaudeLogin,
+} from '@uim/store';
+import { requireClaude } from './claude';
+import { readClaudeCode } from './claude-code';
 import { FINISHED, OPEN_JOBS_PER_USER, jobForUser, openJobs } from './jobs';
 import { checkNewScreen } from './new-screen';
 import { machine } from './server';
@@ -37,6 +47,38 @@ export async function disconnectAccount(formData: FormData) {
     error = refusal(e);
   }
   back('/accounts', error);
+}
+
+/** Starts a sign-in to the person's own Claude. The worker does it; the Accounts page shows each step. */
+export async function connectClaude() {
+  const user = await requireUser();
+  await startClaudeLogin(machine().sql, user.id);
+  back('/accounts');
+}
+
+export async function sendCode(formData: FormData) {
+  const user = await requireUser();
+  const code = readClaudeCode(String(formData.get('code') ?? ''));
+  if (!code) back('/accounts', 'That is not a Claude code. Copy the whole code from the page Claude opened.');
+  const m = machine();
+  if (!(await sendClaudeCode(m.sql, m.keys, user.id, code!)))
+    back('/accounts', 'This sign-in is over. Press Connect to start again.');
+  back('/accounts');
+}
+
+export async function cancelClaude() {
+  const user = await requireUser();
+  await cancelClaudeLogin(machine().sql, user.id);
+  back('/accounts');
+}
+
+export async function disconnectOwnClaude() {
+  const user = await requireUser();
+  const ok = await disconnectClaude(machine().sql, user.id);
+  back(
+    '/accounts',
+    ok ? undefined : 'A screen is being built with this Claude. Wait for it to end, or cancel it.',
+  );
 }
 
 export async function addProject(formData: FormData) {
@@ -101,6 +143,7 @@ export async function createScreen(_prev: NewScreenState, formData: FormData): P
   try {
     // Asked from GitHub/Bitbucket now, not from the cache: only people who can push to the repo may queue a job.
     const project = await m.access.requireWriter(user.id, v.projectId);
+    await requireClaude(user.id);
     if (!(await m.access.branchExists(user.id, project.id, v.base)))
       return { error: `Branch "${v.base}" is not on ${project.repo}. Pick one from the list.` };
     if ((await openJobs(user.id)) >= OPEN_JOBS_PER_USER) return { error: TOO_MANY };
@@ -157,6 +200,7 @@ export async function runAgain(id: string): Promise<void> {
   try {
     if (!FINISHED.includes(job.status)) throw new NotAllowed('This screen is still waiting or running.');
     await machine().access.requireWriter(user.id, project.id);
+    await requireClaude(user.id);
     if ((await openJobs(user.id)) >= OPEN_JOBS_PER_USER) throw new NotAllowed(TOO_MANY);
     const request: JobRequest = { ...job.request, id: newJobId(), requester: user.name };
     await enqueue(machine().sql, {
