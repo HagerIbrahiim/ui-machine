@@ -5,7 +5,7 @@
 import { gunzipSync } from 'node:zlib';
 import type { NewDesign } from '@uim/store';
 
-export const SENT_LIMITS = { zipped: 40e6, open: 250e6, frames: 12, name: 200 } as const;
+export const SENT_LIMITS = { zipped: 100e6, open: 400e6, frames: 12, name: 200 } as const;
 
 export type ReadDesign = { ok: true; design: NewDesign } | { ok: false; error: string };
 
@@ -13,8 +13,8 @@ const isObject = (v: unknown): v is Record<string, unknown> =>
   typeof v === 'object' && v !== null && !Array.isArray(v);
 const FILE_KEY = /^[A-Za-z0-9]{10,64}$/;
 const NODE_ID = /^\d+:\d+$/;
-/** Pictures and icons are written to a folder later: only plain file names there. */
-const ASSET_FILE = /^assets\/[^/\\\0]{1,240}$/;
+/** Pictures and icons are written to a folder later: only plain file names, such as `Icon.svg`. */
+const ASSET_FILE = /^(?!\.{1,2}$)[^/\\\0]{1,240}$/;
 
 export function readSentDesign(zipped: Buffer): ReadDesign {
   const fail = (error: string): ReadDesign => ({ ok: false, error });
@@ -25,6 +25,10 @@ export function readSentDesign(zipped: Buffer): ReadDesign {
     return fail('The design did not arrive whole, or it is too big. Try again, or send fewer frames.');
   }
   if (!isObject(sent) || !isObject(sent.file) || !Array.isArray(sent.frames))
+    return fail('This is not a design from the UI Machine plugin.');
+  // Each picture is sent once; a frame names it by its number (see pack.js in the plugin).
+  const pictures: unknown[] = Array.isArray(sent.pictures) ? sent.pictures : [];
+  if (!pictures.every((p) => typeof p === 'string'))
     return fail('This is not a design from the UI Machine plugin.');
   const { key, name } = sent.file;
   if (typeof key !== 'string' || !FILE_KEY.test(key))
@@ -45,9 +49,12 @@ export function readSentDesign(zipped: Buffer): ReadDesign {
     if (frames.some((x) => x.nodeId === nodeId)) return fail(`Frame ${nodeId} was sent twice.`);
     let picture: Buffer | null = null;
     for (const a of assets as unknown[]) {
-      if (!isObject(a) || typeof a.file !== 'string' || !ASSET_FILE.test(a.file) || a.file.endsWith('/..'))
+      if (!isObject(a) || typeof a.file !== 'string' || !ASSET_FILE.test(a.file))
         return fail(`Frame ${nodeId} has a picture with a wrong name.`);
-      if (a.kind === 'reference' && typeof a.base64 === 'string') picture = Buffer.from(a.base64, 'base64');
+      const base64 = typeof a.picture === 'number' ? pictures[a.picture] : a.base64;
+      if (a.picture !== undefined && typeof base64 !== 'string')
+        return fail(`Frame ${nodeId} is not complete. Send it again.`);
+      if (a.kind === 'reference' && typeof base64 === 'string') picture = Buffer.from(base64, 'base64');
     }
     frames.push({ nodeId, name: screenName.slice(0, SENT_LIMITS.name), picture });
   }

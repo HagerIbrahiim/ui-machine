@@ -3,19 +3,25 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { gzipSync } from 'node:zlib';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { pack } from '../../figma-plugin/src/pack.js';
 import { SentDesignSource } from '../src/index.ts';
+import { unpackFrame } from '../src/sent.ts';
 
 const box = { x: 0, y: 0, w: 10, h: 10 };
 const frame = (nodeId: string, name: string) => {
-  const reference = `assets/${nodeId.replace(':', '_')}_ref.png`;
+  const file = `${nodeId.replace(':', '_')}_ref.png`;
   return {
     screenName: name,
     page: 'Cards',
     pageId: '0:1',
     nodeId,
-    screen: { screen: name, nodes: [{ id: nodeId, name, type: 'FRAME', box, reference }], manifest: {} },
+    screen: {
+      screen: name,
+      nodes: [{ id: nodeId, name, type: 'FRAME', box, reference: `assets/${file}` }],
+      manifest: {},
+    },
     variables: { collections: [], variables: [] },
-    assets: [{ id: nodeId, name, format: 'PNG', file: reference, kind: 'reference', base64: 'iVBORw0KGgo=' }],
+    assets: [{ id: nodeId, name, format: 'PNG', file, kind: 'reference', base64: 'iVBORw0KGgo=' }],
   };
 };
 const sent = gzipSync(
@@ -43,6 +49,25 @@ describe('SentDesignSource', () => {
     ]);
     const screen = JSON.parse(await readFile(join(repoDir, frames[0]!.screenFile), 'utf8'));
     expect(screen).toMatchObject({ screen: 'Empty', sourceFile: 'Loyalty', sourceFileKey: 'KEY' });
+  });
+
+  it('sends each picture once, and the worker puts them all back', () => {
+    const big = 'QUJD'.repeat(500);
+    const svg = `<svg><image href="data:image/png;base64,${big}"/><image href="data:image/png;base64,iVBO"/><image href="data:image/png;base64,${big}"/></svg>`;
+    const assets = [
+      { file: 'a.png', kind: 'source', base64: big },
+      { file: 'a.svg', text: svg },
+      { file: 'b.svg', text: '<svg/>' },
+    ];
+    const frames = [
+      { nodeId: '1:2', assets },
+      { nodeId: '1:3', assets },
+    ];
+    const packed = pack({ file: { key: 'KEY', name: 'x' }, frames });
+    expect(packed.pictures).toEqual([big]);
+    expect(JSON.stringify(packed).split(big)).toHaveLength(2);
+    expect(packed.frames.map((f) => unpackFrame(f, packed.pictures))).toEqual(frames);
+    expect(() => unpackFrame(packed.frames[0]!, [])).toThrow(/Send it again/);
   });
 
   it('stops with a clear reason when the design or a frame is gone', async () => {

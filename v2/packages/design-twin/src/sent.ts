@@ -5,10 +5,41 @@ import { writeAny } from '@design-twin/dtwin/src/write-out.ts';
 import { StopError, type DesignSource, type ExportedFrame } from '@uim/core';
 import { locateFrame } from './locate.ts';
 
+interface Asset {
+  text?: string;
+  /** Number of its picture in `pictures`, in place of `base64`. */
+  picture?: number;
+}
+
 interface Sent {
   file: { key: string; name: string };
   /** What Design Twin's plugin code answers to `exportNode`, one per frame. */
-  frames: Array<{ nodeId: string }>;
+  frames: Array<{ nodeId: string; assets?: Asset[] }>;
+  /** Every picture once, in base64. */
+  pictures?: string[];
+}
+
+/** One frame's pictures, all together. A broken design must not fill the worker's memory or disk. */
+const MAX_FRAME = 400e6;
+
+/** Puts the pictures back where the plugin took them out (packages/figma-plugin/src/pack.js). */
+export function unpackFrame<F extends { assets?: Asset[] }>(frame: F, pictures: string[]): F {
+  let size = 0;
+  const get = (n: number): string => {
+    const base64 = pictures[n];
+    if (base64 === undefined) throw new StopError('the design from Figma is not complete. Send it again.');
+    size += base64.length;
+    if (size > MAX_FRAME) throw new StopError('the pictures of this frame are too big.');
+    return base64;
+  };
+  const assets = frame.assets?.map(({ picture, ...a }) => ({
+    ...a,
+    ...(picture === undefined ? {} : { base64: get(picture) }),
+    ...(a.text === undefined
+      ? {}
+      : { text: a.text.replace(/\{\{uim-picture:(\d+)\}\}/g, (_, n: string) => get(Number(n))) }),
+  }));
+  return { ...frame, assets };
 }
 
 /**
@@ -26,7 +57,11 @@ export class SentDesignSource implements DesignSource {
     for (const id of req.nodeIds) {
       const frame = sent.frames.find((f) => f.nodeId === id);
       if (!frame) throw new StopError(`frame ${id} is not in the design sent from Figma.`);
-      writeAny(out, { ...frame, sourceFile: sent.file.name, sourceFileKey: sent.file.key });
+      writeAny(out, {
+        ...unpackFrame(frame, sent.pictures ?? []),
+        sourceFile: sent.file.name,
+        sourceFileKey: sent.file.key,
+      });
     }
     return Promise.all(req.nodeIds.map((id) => locateFrame(req.repoDir, id)));
   }

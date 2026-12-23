@@ -85,6 +85,7 @@
 <script>
   const SITE = '__SITE__'; // the website puts its own address here
   const MAX_FRAMES = 12;
+  /* pack.js goes here */
   const KINDS = ['FRAME', 'COMPONENT', 'INSTANCE', 'GROUP'];
   const $ = (id) => document.getElementById(id);
   const main = (m) => parent.postMessage({ pluginMessage: m }, '*');
@@ -255,7 +256,7 @@
         replies.push(await call('exportNode', { nodeId: f.id }));
       }
       $('busy').textContent = 'Sending…';
-      const text = JSON.stringify({ file: { key: where.fileKey, name: where.file }, frames: replies });
+      const text = JSON.stringify(pack({ file: { key: where.fileKey, name: where.file }, frames: replies }));
       const zipped = new Blob([text]).stream().pipeThrough(new CompressionStream('gzip'));
       const { path } = await site('/api/plugin/designs', { body: await new Response(zipped).blob() });
       $('busy').textContent = 'Sent. Go on in your browser.';
