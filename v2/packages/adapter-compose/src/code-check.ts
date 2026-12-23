@@ -13,11 +13,15 @@ export interface Avoid {
 
 export const MAX_FILE_LINES = 400;
 
+const GAP = /(?:\bpadding\(|\bspacedBy\(|\bPaddingValues\(|\b(?:start|end|top|bottom|horizontal|vertical|all)\s*=)\s*(\d+(?:\.\d+)?)\.dp\b/g;
+const ICON = /\bsize\(\s*(\d+(?:\.\d+)?)\.dp\s*\)/g;
+const CORNER = /\bRoundedCornerShape\(\s*(\d+(?:\.\d+)?)\.dp\s*\)/g;
+
 /** One finding per rule and file. Only lines that were not in the file before are looked at. */
 export function codeFindings(
   before: ReadonlyMap<string, string>,
   after: readonly SourceFile[],
-  rules: { avoid?: readonly Avoid[]; sizes?: readonly AppSize[] } = {},
+  rules: { avoid?: readonly Avoid[]; sizes?: readonly AppSize[]; shapes?: readonly AppSize[] } = {},
 ): string[] {
   const out: string[] = [];
   for (const { file, text } of after) {
@@ -59,14 +63,18 @@ export function codeFindings(
     for (const a of rules.avoid ?? [])
       report(`the team does not use \`${a.text}\` here: ${a.use}.`, lines.filter((l) => l.code.includes(a.text)));
 
-    const named = new Map([...(rules.sizes ?? [])].reverse().map((s) => [s.value, s.name]));
-    const numbers = lines.flatMap((l) =>
-      /\bval\s/.test(l.code) ? [] : [...l.code.matchAll(/(?<![\w.])(\d+(?:\.\d+)?)\.dp\b/g)].map((m) => ({ ...l, v: Number(m[1]) })),
-    );
-    const namedSizes = numbers.filter((x) => named.has(x.v));
-    if (namedSizes.length > 0) {
-      const examples = [...new Set(namedSizes.map((x) => x.v))].slice(0, 4).map((v) => `${v} = ${named.get(v)}`);
-      report(`sizes written as numbers although the app has names for them (for example ${examples.join(', ')}).`, namedSizes);
+    // Only where the kind of name is certain: 44 as a button's height is not "profileFilterModeHeight".
+    const kinds = [
+      { what: 'gaps and paddings', at: GAP, names: rules.sizes?.filter((n) => /^(inner)?(padding|spac|gap|margin)|guide/i.test(n.name)) },
+      { what: 'icon sizes', at: ICON, names: rules.sizes?.filter((n) => /^icon/i.test(n.name)) },
+      { what: 'corners', at: CORNER, names: rules.shapes },
+    ];
+    for (const { what, at, names } of kinds) {
+      // The most used name comes first in the list.
+      const named = new Map([...(names ?? [])].reverse().map((n) => [n.value, n.name]));
+      const hits = lines.flatMap((l) => [...l.code.matchAll(at)].map((m) => ({ ...l, v: Number(m[1]) }))).filter((h) => named.has(h.v));
+      const examples = [...new Set(hits.map((h) => h.v))].slice(0, 4).map((v) => `${v} = ${named.get(v)}`);
+      report(`${what} written as numbers although the app has names for them (${examples.join(', ')}).`, hits);
     }
   }
   return out;

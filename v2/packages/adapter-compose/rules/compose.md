@@ -12,7 +12,9 @@ Users see one app, and the team keeps one version of each thing.
 Ask: **how does the app do this today?** Build new only when nothing fits, and say why under "Reused".
 - A redesign changes the screen the app has today and the parts it calls. It does not start a second one.
 - What the app draws around its screens (bottom bar, top bar, side menu) is not built again: the sample puts the app's
-  own one around the screen, or "Differences left" says why it cannot.
+  own one around the screen. One that asks for a `NavController` gets `rememberNavController()`.
+- "It looks different" is not a reason to build new. Open the component's code and write down each difference: a colour, a
+  size, a text or an icon is a parameter, not a new component.
 - A component that lacks an option gets a parameter with a default, so other screens stay as they are. It can have its
   own inner spacing: do not add it twice.
 - Every text starts from a style of the app's theme. When no style has Figma's size, weight or line height, take the
@@ -45,11 +47,14 @@ Ask: **if one thing changes, is it easy to find, and is it in one place?**
 Small layers are the ones that get lost, and most of them are not measured.
 Ask: **is there anything in the Figma picture that is not in mine, or looks different?**
 - Thin and gradient strokes, the ring and badge around a picture, every stop of a gradient, a shadow's colour, offset and
-  blur (`Modifier.dropShadow` from Compose 1.9).
+  blur (`Modifier.dropShadow` from Compose 1.9). A `glass` effect cannot be drawn, but its light edge can: a thin border
+  with a see-through white gradient.
 - An icon is the same drawing: outlined is not filled. Never redraw one by hand; import the file from
   design/export/assets as a vector drawable when the app does not have it.
 - `gap` = `Arrangement.spacedBy`. `padding` is top, right, bottom, left. Modifier order changes the result: size, clip,
   background, border, clickable, padding. `border` draws inside the box: with `strokesInLayout`, add its width to the
   padding.
+- A text gets the line height Figma gives it. Where Figma says `auto`, set none: a number that only fits this one text and
+  font breaks with the next text.
 - Text with `runs[]` is one text with one span per run. Figma may have replaced a missing font: never change a font size
   or spacing only to match a text width.

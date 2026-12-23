@@ -259,6 +259,17 @@ describe('rawToMeasured', () => {
     measuredAt: string;
   };
 
+  it('does not compare a see-through colour on a gradient', () => {
+    const got = rawToMeasured({
+      expected: { nodes: [{ nodeId: '2', type: 'FRAME', backgroundColor: '#ffffff1a' }] },
+      expectedBytes: Buffer.from('{}'),
+      screen: { nodes: [{ id: '1', fills: [{ type: 'gradient' }], children: [{ id: '2', fills: [{ type: 'solid' }] }] }] },
+      raw: { frame: { w: 9, h: 9 }, density: 1, nodes: ['1', '2'].map((nodeId) => ({ nodeId, x: 0, y: 0, width: 9, height: 9, bgSample: '#245398' })) },
+    }) as { nodes: Array<{ styles: Record<string, unknown>; unmeasured: Record<string, string> }> };
+    expect(got.nodes[0]!.styles.backgroundColor).toBeNull();
+    expect(got.nodes[0]!.unmeasured.backgroundColor).toContain('gradient');
+  });
+
   it('reports a see-through colour that fits the design as that colour', () => {
     expect(m.nodes[0]!.styles.backgroundColor).toBe('rgba(0,69,161,0.102)');
     expect(m.nodes[0]!.styles.height).toBe(141.09);
@@ -741,7 +752,26 @@ describe('codeFindings', () => {
     expect(found).toMatch(/Screen\.kt:6 - the direction/);
     expect(found).toMatch(/Screen\.kt:7 - a full package name/);
     expect(found).toMatch(/Screen\.kt:8 - the team does not use `painterResource\(`.*ImageFromRes/);
-    expect(found).toMatch(/Screen\.kt:3 - sizes written as numbers.*16 = gapLarge/);
+    expect(found).toMatch(/Screen\.kt:3 - gaps and paddings written as numbers.*16 = gapLarge/);
+  });
+
+  it('names a size only where the kind is certain', () => {
+    const rules = {
+      sizes: [
+        { value: 44, name: 'filterHeight', file: 'D.kt' },
+        { value: 16, name: 'gapLarge', file: 'D.kt' },
+        { value: 24, name: 'iconMedium', file: 'D.kt' },
+      ],
+      shapes: [{ value: 16, name: 'mediumPlus', file: 'S.kt' }],
+    };
+    const found = check(
+      ['.height(44.dp)', '.size(44.dp)', '.padding(top = 24.dp)', '.size(24.dp)', 'private val S = RoundedCornerShape(16.dp)'].join('\n'),
+      undefined,
+      rules,
+    );
+    expect(found.split('\n')).toHaveLength(2);
+    expect(found).toMatch(/kt:4 - icon sizes.*24 = iconMedium/);
+    expect(found).toMatch(/kt:5 - corners.*16 = mediumPlus/);
   });
 
   it('leaves good code, comments and the code that was there before alone', () => {

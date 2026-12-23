@@ -55,7 +55,8 @@ export interface ComposeBuildOptions {
 
 /** Told only when a text comes out taller than in Figma: most screens never need it. */
 export const LINE_HEIGHT_TIP =
-  'A text is taller than in Figma. A font can be taller than the line height: set `lineHeight` together with ' +
+  'A text is taller than the line height Figma gives it, because a font can be taller than its line. For these texts ' +
+  '(not for texts whose line height is `auto` in Figma) set `lineHeight` together with ' +
   '`lineHeightStyle = LineHeightStyle(LineHeightStyle.Alignment.Center, LineHeightStyle.Trim.Both, ' +
   "LineHeightStyle.Mode.Tight)`. If the repo's Compose has no `Mode.Tight` (it came with Compose BOM 2026.05), do " +
   'not work around it: say under "Decisions to review" that the base branch needs a newer Compose.';
@@ -113,7 +114,7 @@ export function composeBuildRunner(o: ComposeBuildOptions = {}): BuildRunner {
   let testTask: string | null = null;
   let hasFonts: boolean | undefined;
   /** The app's code before Claude, and its names for sizes. Taken at the first build. */
-  let before: { files: Map<string, string>; sizes: AppSize[] } | null = null;
+  let before: { files: Map<string, string>; names: { sizes: AppSize[]; shapes: AppSize[] } } | null = null;
 
   const env = (extra: Record<string, string> = {}): NodeJS.ProcessEnv => ({ ...process.env, ...extra });
 
@@ -279,7 +280,7 @@ export function composeBuildRunner(o: ComposeBuildOptions = {}): BuildRunner {
   async function firstBuild(): Promise<RenderOutcome> {
     await sync();
     const sources = await readSources(repo);
-    before = { files: new Map(sources.map((s) => [s.file, s.text])), sizes: appNames(sources).sizes };
+    before = { files: new Map(sources.map((s) => [s.file, s.text])), names: appNames(sources) };
     return drawAndMeasure();
   }
 
@@ -309,7 +310,7 @@ export function composeBuildRunner(o: ComposeBuildOptions = {}): BuildRunner {
   /** What the code check finds in the code written since the first build. */
   async function review(j: RenderJob): Promise<string[]> {
     if (!before) return [];
-    const found = codeFindings(before.files, await readSources(repo), { avoid: j.avoid, sizes: before.sizes });
+    const found = codeFindings(before.files, await readSources(repo), { avoid: j.avoid, ...before.names });
     const chrome = new Set<string>();
     for (const s of j.states) {
       const screen = await readJson<Screen>(join(repo, s.screenFile));
@@ -326,7 +327,7 @@ export function composeBuildRunner(o: ComposeBuildOptions = {}): BuildRunner {
       const raw = await readJson<RawDump>(join(out, 'raw', `${s.key}.raw.json`));
       const heights = new Map(raw.nodes.filter((n) => n.textStyle).map((n) => [n.nodeId, n.height]));
       const tall = (n: ScreenNode): boolean =>
-        (!!n.box && (heights.get(n.id) ?? 0) > n.box.h + 2) || (n.children ?? []).some(tall);
+        (!!n.box && typeof n.font?.lineHeight?.value === 'number' && (heights.get(n.id) ?? 0) > n.box.h + 2) || (n.children ?? []).some(tall);
       if ((await readJson<Screen>(join(repo, s.screenFile))).nodes.some(tall)) return true;
     }
     return false;

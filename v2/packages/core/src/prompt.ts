@@ -92,6 +92,6 @@ ${skillsPrompt(p.skills)}${p.settings.rules ? `\n# Project rules (.ui-machine/ru
 **What I built** (files), **Reused**, **Decisions to review** (every choice you made yourself: values
 not in the app, close-but-not-identical components, rule-vs-Figma cases, the theme you used),
 **Differences left and why**, **Design mistakes**, **What the developer must wire**.
-If you stopped, start the message with \`STOPPED:\` and the reason.
+Only if you stopped without building the screen: start the message with \`STOPPED:\` and the reason. Otherwise do not write that word.
 `;
 }

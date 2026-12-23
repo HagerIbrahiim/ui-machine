@@ -57,7 +57,8 @@ export interface ScreenNode {
   asset?: unknown;
   box?: { w: number; h: number };
   layout?: { display?: string };
-  font?: { family?: string };
+  font?: { family?: string; lineHeight?: { value?: number } };
+  fills?: Array<{ type?: string }>;
   children?: ScreenNode[];
 }
 
@@ -97,10 +98,12 @@ export function rawToMeasured(opts: {
   const byTag = new Map(raw.nodes.map((n) => [n.nodeId, n]));
   const chrome = new Set<string>();
   const parents = new Map<string, string[]>();
+  const byId = new Map<string, ScreenNode>();
   const flexKids = new Map<string, string[]>();
 
   const scan = (n: ScreenNode, inChrome: boolean, up: string[]) => {
     parents.set(n.id, up);
+    byId.set(n.id, n);
     const isChrome = inChrome || PHONE_CHROME.test(n.name ?? '');
     if (isChrome) chrome.add(n.id);
     const kids = n.children ?? [];
@@ -113,6 +116,14 @@ export function rawToMeasured(opts: {
     for (const k of kids) scan(k, isChrome, [...up, n.id]);
   };
   for (const n of screen.nodes) scan(n, false, []);
+
+  /** A see-through fill on a gradient or a picture: what is behind it has no single colour, so nothing can be compared. */
+  const onUnevenGround = (e: ExpectedNode): boolean => {
+    const want = e.backgroundColor;
+    if (typeof want !== 'string' || !/^#[0-9a-f]{8}$/i.test(want) || want.slice(-2).toLowerCase() === 'ff') return false;
+    const painted = [...(parents.get(e.nodeId) ?? [])].reverse().find((p) => byId.get(p)?.fills?.length);
+    return !!painted && byId.get(painted)!.fills!.some((f) => f.type !== 'solid');
+  };
 
   /** The colour on screen. A see-through fill mixes with what is behind it: if the mix fits the design's
    * colour + alpha, report that colour; otherwise report what is on screen. */
@@ -196,7 +207,8 @@ export function rawToMeasured(opts: {
     };
     Object.assign(s, { width: r2(rn.width), height: r2(rn.height), x: r2(rn.x), y: r2(rn.y) });
     if (e.type !== 'TEXT' && rn.bgSample && ('backgroundColor' in e || 'fills' in e || 'background' in e)) {
-      s.backgroundColor = background(e, rn);
+      if (onUnevenGround(e)) u.backgroundColor = 'see-through, on a gradient or picture: check it in the picture';
+      else s.backgroundColor = background(e, rn);
     }
     const ts = rn.textStyle;
     if (ts) {

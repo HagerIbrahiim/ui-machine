@@ -67,7 +67,8 @@ export const composeAdapter: Adapter = {
   Add one sample composable per state with the Figma texts as sample data, and one @Preview per state.
   Labels that never change go in string resources like the rest of the app.
 - Put \`Modifier.testTag("<figma node id>")\` on every layer listed in ${AGENT_OUT_DIR}/verify/*.expected.json (written by the first build), icons
-  included, so it can be measured. Not on what the phone draws (status bar, home bar): that is never built. Keep the ids together in one internal object in its own file. The tag goes before padding
+  included, so it can be measured. Not on what the phone draws (status bar, home bar): that is never built. An app component you reuse gets the tag of
+  its outermost layer only; the layers inside it stay unmeasured, and that is fine. Keep the ids together in one internal object in its own file. The tag goes before padding
   for a frame's outer size. If padding squeezes an icon below its Figma size, centre it without that padding.
 - In ${RENDER_DIR}/UiRenderTest.kt change only the lines marked CALL (and add their imports): each one calls
   the sample of its state.
@@ -82,6 +83,8 @@ export const composeAdapter: Adapter = {
      expected, not a sign they are missing. Copy the imports and calls the app's own code already uses (the
      Activity and the DI module show them), write ProjectTheme with them, and let the next build tell you if
      something does not compile. Never skip a part, or rebuild it by hand, because you cannot see its file.
+     Set every part of the theme object in one go (colours, sizes, text styles, shapes, components): a missing one
+     only shows as an error in the next build, and each build costs one of your runs.
      The render step refuses to measure until ProjectTheme uses the theme the Activities use, and then shows
      that class's public API read from the library.
   4. If a part lives only in a module that \`${project.module}\` cannot see (for example \`app\`), use the closest part

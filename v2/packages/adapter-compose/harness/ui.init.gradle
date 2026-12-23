@@ -5,8 +5,12 @@ def harness = System.getenv('HARNESS_DIR') ?: '/opt/uim/harness'
 allprojects { p ->
     if (p.path != target) return
     def setUp = {
-        p.android.sourceSets.test.java.srcDirs(harness, "${p.rootDir}/design/render")
-        p.android.sourceSets.test.kotlin.srcDirs(harness, "${p.rootDir}/design/render")
+        // Only the drawing test is compiled: a broken test of the team has nothing to do with the screen.
+        p.android.sourceSets.matching { it.name ==~ /test(?!Fixtures).*/ }.all { set ->
+            def dirs = set.name == 'test' ? [harness, "${p.rootDir}/design/render"] : []
+            set.java.setSrcDirs(dirs)
+            set.kotlin.setSrcDirs(dirs)
+        }
         p.android.testOptions.unitTests.includeAndroidResources = true
         p.android.testOptions.unitTests.all {
             def java = System.getenv('RENDER_JAVA')
