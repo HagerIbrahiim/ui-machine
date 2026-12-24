@@ -51,7 +51,7 @@ export interface ComposeBuildOptions {
   exec?: (
     cmd: string,
     args: string[],
-    opts: { cwd: string; env: NodeJS.ProcessEnv },
+    opts: { cwd: string; env: NodeJS.ProcessEnv; timeoutMs?: number },
   ) => Promise<{ code: number; output: string }>;
 }
 
@@ -67,14 +67,24 @@ export const LINE_HEIGHT_TIP =
 
 const RENDER_TEST = 'uimachine.render.UiRenderTest';
 
-function defaultExec(cmd: string, args: string[], opts: { cwd: string; env: NodeJS.ProcessEnv }) {
+/** One Gradle run. A build this long hangs; without a limit nothing would ever end it. */
+const BUILD_LIMIT_MS = 60 * 60 * 1000;
+/** What `timeout` answers too. */
+const TIMED_OUT = 124;
+
+function defaultExec(cmd: string, args: string[], opts: { cwd: string; env: NodeJS.ProcessEnv; timeoutMs?: number }) {
   return new Promise<{ code: number; output: string }>((resolve, reject) => {
     const child = spawn(cmd, args, { cwd: opts.cwd, env: opts.env });
     const chunks: Buffer[] = [];
     child.stdout.on('data', (c: Buffer) => chunks.push(c));
     child.stderr.on('data', (c: Buffer) => chunks.push(c));
     child.on('error', reject);
-    child.on('close', (code) => resolve({ code: code ?? 1, output: Buffer.concat(chunks).toString('utf8') }));
+    let late = false;
+    const timer = opts.timeoutMs && setTimeout(() => ((late = true), child.kill('SIGKILL')), opts.timeoutMs);
+    child.on('close', (code) => {
+      if (timer) clearTimeout(timer);
+      resolve({ code: late ? TIMED_OUT : (code ?? 1), output: Buffer.concat(chunks).toString('utf8') });
+    });
   });
 }
 
@@ -156,12 +166,13 @@ export function composeBuildRunner(o: ComposeBuildOptions = {}): BuildRunner {
 
   async function gradle(
     j: RenderJob,
-  ): Promise<{ ok: true } | { ok: false; kind: 'build-failed' | 'draw-failed'; log: string }> {
+  ): Promise<{ ok: true } | { ok: false; kind: 'build-failed' | 'draw-failed' | 'too-long'; log: string }> {
     if (!testTask) testTask = j.testTask;
     if (!testTask) {
       const t = await exec('bash', ['gradlew', '-q', `:${j.module}:tasks`, '--all', '--console=plain'], {
         cwd: repo,
         env: env(),
+        timeoutMs: BUILD_LIMIT_MS,
       });
       testTask = pickTestTask(t.output);
       if (!testTask)
@@ -198,10 +209,17 @@ export function composeBuildRunner(o: ComposeBuildOptions = {}): BuildRunner {
           RENDER_LOCALE: j.locale ?? '',
           RENDER_JAVA: renderJava,
         }),
+        timeoutMs: BUILD_LIMIT_MS,
       },
     );
     await mkdir(logDir, { recursive: true });
     await writeFile(join(logDir, 'gradle.log'), r.output);
+    if (r.code === TIMED_OUT) {
+      // The build itself runs in Gradle's daemon, which outlives the command.
+      await exec('pkill', ['-9', '-f', 'GradleDaemon'], { cwd: '/', env: env() });
+      const minutes = BUILD_LIMIT_MS / 60_000;
+      return { ok: false, kind: 'too-long', log: `one build took longer than ${minutes} minutes, so it was stopped.` };
+    }
     const drawn = j.states.every((s) => existsSync(join(rawDir, `${s.key}.raw.json`)));
     if (r.code === 0 && drawn) return { ok: true };
     const xml = join(results, `TEST-${RENDER_TEST}.xml`);

@@ -41,6 +41,8 @@ const env = (name: string, fallback?: string): string => {
 
 const SAFE_ID = /^[A-Za-z0-9][A-Za-z0-9-]*$/;
 const KEEP_DAYS = 90;
+/** Enough for one clone, push or pull request. */
+const TOKEN_LEFT_MS = 30 * 60_000;
 
 async function main(): Promise<void> {
   const sql = connect(databaseUrl());
@@ -87,7 +89,7 @@ async function main(): Promise<void> {
       let claude: ClaudeAuth;
       let figma: DesignSource | null;
       try {
-        git = await gitFor(sql, keys, providers, job, jobsRoot, timeLimitMs);
+        git = await gitFor(sql, keys, providers, job, jobsRoot, (t) => ctx.maskAlso([t]));
         claude = await claudeFor(sql, job, git.website && job.userId === null, machineClaude, (s) =>
           claudeBoxes.volume(s),
         );
@@ -97,7 +99,6 @@ async function main(): Promise<void> {
         ctx.log.step(`STOPPED: ${e.reason}`);
         return { status: 'stopped', reason: e.reason, states: [], decisions: '', costUsd: null, minutes: 0 };
       }
-      if (git.token) ctx.maskAlso([git.token]);
       try {
         return await runJob(job.request, {
           jobsRoot,
@@ -121,6 +122,7 @@ async function main(): Promise<void> {
             agentModel: process.env.UIM_CLAUDE_MODEL || undefined,
             egressContainer,
             egressPort,
+            onBuildTime: ctx.buildTime,
             selfContainer: process.env.UIM_SELF_CONTAINER || hostname(),
           }),
         });
@@ -158,7 +160,7 @@ async function main(): Promise<void> {
 
 /**
  * How a job reaches its repo. CLI jobs use the local test copy. Website jobs use the requester's own
- * GitHub/Bitbucket token, fresh enough to last the whole job (the push and the pull request come last).
+ * GitHub/Bitbucket token, asked for again at each use: a slow job outlives one, and the push comes last.
  */
 async function gitFor(
   sql: Sql,
@@ -166,8 +168,8 @@ async function gitFor(
   providers: Providers,
   job: { id: string; projectId: number },
   jobsRoot: string,
-  timeLimitMs: number,
-): Promise<{ provider: GitProvider; token?: string; website: boolean }> {
+  onToken: (token: string) => void,
+): Promise<{ provider: GitProvider; website: boolean }> {
   const [row] = await sql<Array<{ provider: string; userId: number | null }>>`
     SELECT p.provider, j.user_id::int AS "userId" FROM jobs j JOIN projects p ON p.id = j.project_id
     WHERE j.id = ${job.id}`;
@@ -180,20 +182,34 @@ async function gitFor(
   if (!provider) throw new StopError(`${label} is not set up on this machine.`);
   if (row.userId === null)
     throw new StopError('the person who asked for this screen no longer has an account.');
-  let token: string | null;
-  try {
-    token = await providerToken(sql, keys, row.userId, provider, timeLimitMs + 15 * 60_000);
-  } catch (e) {
-    if (e instanceof ProviderAuthError)
-      throw new StopError(
-        `${label} refused the saved login. Connect ${label} again on the Accounts page, then run again.`,
-      );
-    if (e instanceof ProviderUnavailableError)
-      throw new StopError(`${label} is not answering. Run again in a few minutes.`);
-    throw e;
-  }
-  if (!token) throw new StopError(`connect ${label} on the Accounts page, then run again.`);
-  return { provider: repoGit(id, token), token, website: true };
+  const userId = row.userId;
+  const now = async (): Promise<GitProvider> => {
+    let token: string | null;
+    try {
+      token = await providerToken(sql, keys, userId, provider, TOKEN_LEFT_MS);
+    } catch (e) {
+      if (e instanceof ProviderAuthError)
+        throw new StopError(
+          `${label} refused the saved login. Connect ${label} again on the Accounts page, then run again.`,
+        );
+      if (e instanceof ProviderUnavailableError)
+        throw new StopError(`${label} is not answering. Run again in a few minutes.`);
+      throw e;
+    }
+    if (!token) throw new StopError(`connect ${label} on the Accounts page, then run again.`);
+    onToken(token);
+    return repoGit(id, token);
+  };
+  const first = await now(); // a login that does not work is told before the work starts
+  return {
+    provider: {
+      id: first.id,
+      remoteUrl: async (repo) => (await now()).remoteUrl(repo),
+      openPullRequest: async (pr) => (await now()).openPullRequest(pr),
+      fileUrl: (...args) => first.fileUrl(...args),
+    },
+    website: true,
+  };
 }
 
 async function removeJobFolder(jobsRoot: string, id: string): Promise<void> {

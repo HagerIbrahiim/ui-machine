@@ -98,7 +98,7 @@ export type RenderOutcome =
       /** How to fix something this render showed. Only for Claude. */
       tips?: string[];
     }
-  | { ok: false; kind: 'build-failed' | 'draw-failed' | 'compare-failed'; log: string };
+  | { ok: false; kind: 'build-failed' | 'draw-failed' | 'compare-failed' | 'too-long'; log: string };
 
 // ---------------------------------------------------------------- adapters
 

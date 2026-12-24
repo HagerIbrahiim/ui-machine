@@ -2,7 +2,7 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { cloneBranch, forgetCredentials, git, withoutCredentials } from '../src/git.ts';
+import { cloneBranch, forgetCredentials, git, renewCredentials, withoutCredentials } from '../src/git.ts';
 
 const TOKEN = 'tok-0123456789-secret';
 const REMOTE = `https://x-token-auth:${TOKEN}@example.invalid/team/app.git`;
@@ -59,6 +59,16 @@ describe('clone credentials', () => {
     forgetCredentials(dir);
     // Forgotten: git now gets the plain URL, which cannot reach the repo.
     await expect(git(dir, ['ls-remote', '--heads', 'origin'])).rejects.toThrow();
+  });
+
+  it('pushes with a new login when the first one ran out', async () => {
+    const dir = join(root, 'job3', 'repo');
+    await cloneBranch(REMOTE, 'main', dir);
+    renewCredentials(dir, REMOTE.replace(TOKEN, 'old'));
+    await expect(git(dir, ['ls-remote', '--heads', 'origin'])).rejects.toThrow();
+    renewCredentials(dir, REMOTE);
+    expect(await git(dir, ['ls-remote', '--heads', 'origin'])).toContain('refs/heads/main');
+    forgetCredentials(dir);
   });
 
   it('never shows the token in an error', async () => {

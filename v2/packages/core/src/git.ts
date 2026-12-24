@@ -31,6 +31,11 @@ export function withoutCredentials(remote: string): string | null {
   return u.toString();
 }
 
+/** A login lives an hour or two, and a job can take longer: a new one for a cloned repo, before its push. */
+export function renewCredentials(repoDir: string, remote: string): void {
+  if (withoutCredentials(remote)) credentials.set(resolve(repoDir), remote);
+}
+
 /** Drops a cloned repo's credentials (when its job ends). */
 export function forgetCredentials(repoDir: string): void {
   credentials.delete(resolve(repoDir));

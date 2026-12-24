@@ -64,5 +64,7 @@ After Claude says so, the machine measures again (`gate.ts`).
 | A size that was made even | A line of the code check |
 | An effect a phone cannot draw | Less than 70% of the visible layers measured |
 
-It goes back at most twice, to a Claude that did not write it (the proof of concept worked like this). A fix that makes it
+The limit is on the work, not on the PC: a job may work 90 minutes, and its builds do not count. One build may take an hour.
+
+A screen with faults goes back at most twice, to a Claude that did not write it (the proof of concept worked like this). A fix that makes it
 worse is undone. If faults are still left, the job ends as **not finished**, and the pull request says "[Not finished]".

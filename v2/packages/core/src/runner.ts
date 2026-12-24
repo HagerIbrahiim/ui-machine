@@ -4,7 +4,7 @@ import { CancelledError, StopError, UsageLimitError } from './errors.ts';
 import { forbiddenChanges } from './forbidden.ts';
 import { faultsOf } from './gate.ts';
 import { figmaFileKey, guessLocale, slug, validateFrames } from './frames.ts';
-import { addsClaudeLogin, changedPaths, cloneBranch, excludeLocally, git, pushFilesToBranch, restoreFiles, saveFiles } from './git.ts';
+import { addsClaudeLogin, changedPaths, cloneBranch, excludeLocally, git, pushFilesToBranch, renewCredentials, restoreFiles, saveFiles } from './git.ts';
 import type { Logger } from './logger.ts';
 import { buildFixPrompt, buildPrompt } from './prompt.ts';
 import { pullRequestBody, renderText } from './report.ts';
@@ -49,8 +49,6 @@ const MAX_TRIES_NOTE = 'up to 8 tries';
 const count = (faults: readonly string[]) => (faults.length === 1 ? '1 fault' : `${faults.length} faults`);
 /** How often a screen with faults is sent back to be fixed. */
 const MAX_FIX_ROUNDS = 2;
-/** No new round after this: the job's own time limit would throw the whole screen away. */
-const FIX_UNTIL_MINUTES = 50;
 
 /**
  * One job, start to end: clone → design → first build → Claude → final check → branch + PR.
@@ -165,6 +163,7 @@ export async function runJob(req: JobRequest, deps: RunnerDeps): Promise<JobResu
           'the build could not download private libraries. Ask your team lead to add build secrets for this project.',
         );
       }
+      if (first.kind === 'too-long') throw new StopError(first.log);
       throw new StopError(
         first.kind === 'build-failed'
           ? 'the project does not build before any change.'
@@ -232,7 +231,7 @@ export async function runJob(req: JobRequest, deps: RunnerDeps): Promise<JobResu
 
     // 7. A screen with faults goes back to be fixed, by a Claude that did not write it.
     let faults = faultsOf(final.states, final.review);
-    for (let round = 1; faults.length > 0 && round <= MAX_FIX_ROUNDS && minutes() < FIX_UNTIL_MINUTES; round++) {
+    for (let round = 1; faults.length > 0 && round <= MAX_FIX_ROUNDS; round++) {
       log.info(renderText(final, 'out'));
       step(`Claude is writing the UI: fixing ${count(faults)} (round ${round} of ${MAX_FIX_ROUNDS})`);
       const good = await saveFiles(repoDir);
@@ -285,13 +284,15 @@ export async function runJob(req: JobRequest, deps: RunnerDeps): Promise<JobResu
     // Claude can read its own login, so nothing it wrote leaves before this check.
     if (await addsClaudeLogin(repoDir, baseSha))
       throw new StopError('the change contains a Claude login or key, so nothing was pushed.');
+    const pushTo = await deps.git.remoteUrl(req.repo);
+    renewCredentials(repoDir, pushTo);
     await git(repoDir, ['push', '--quiet', 'origin', `HEAD:refs/heads/${branch}`]);
 
     const outDir = join(deps.jobsRoot, req.id, 'out');
     const pictures = states.flatMap((s) => (s.sideBySidePng ? [s.sideBySidePng] : []));
     if (pictures.length > 0) {
       await pushFilesToBranch({
-        remote,
+        remote: pushTo,
         branch: REPORTS_BRANCH,
         prefix: req.id,
         files: pictures.map((p) => ({ from: join(outDir, p), to: p })),

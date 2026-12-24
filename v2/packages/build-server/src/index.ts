@@ -10,6 +10,18 @@ export function buildServer(opts: { runner: BuildRunner; token: string; secrets:
   const masker = new Masker(opts.secrets);
   const expected = Buffer.from(`Bearer ${opts.token}`);
   let queue: Promise<unknown> = Promise.resolve();
+  let doneMs = 0;
+  let since: number | null = null;
+  /** Counted here, where the builds Claude starts and the machine's own ones meet. */
+  const timed = async <T>(fn: () => Promise<T>): Promise<T> => {
+    since = Date.now();
+    try {
+      return await fn();
+    } finally {
+      doneMs += Date.now() - since;
+      since = null;
+    }
+  };
   /** One Gradle run at a time: two at once would share the same build folders. */
   const serial = <T>(fn: () => Promise<T>): Promise<T> => {
     const next = queue.then(fn, fn);
@@ -28,13 +40,16 @@ export function buildServer(opts: { runner: BuildRunner; token: string; secrets:
       res.writeHead(code, { 'content-type': `${type}; charset=utf-8` });
       res.end(masker.mask(body));
     };
-    if (req.method === 'GET' && url.pathname === '/health') return send(200, '{"ok":true}');
+    if (req.method === 'GET' && url.pathname === '/health') {
+      const buildMs = doneMs + (since === null ? 0 : Date.now() - since);
+      return send(200, JSON.stringify({ ok: true, building: since !== null, buildMs }));
+    }
     if (!authorized(req)) return send(401, '{"error":"unauthorized"}');
     if (req.method !== 'POST' || !['/first-build', '/render'].includes(url.pathname))
       return send(404, '{"error":"not found"}');
     try {
       const outcome: RenderOutcome = await serial(() =>
-        url.pathname === '/first-build' ? opts.runner.firstBuild() : opts.runner.render(),
+        timed(() => (url.pathname === '/first-build' ? opts.runner.firstBuild() : opts.runner.render())),
       );
       if (url.searchParams.get('format') === 'text') {
         const text = outcome.ok

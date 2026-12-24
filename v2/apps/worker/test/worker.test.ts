@@ -203,6 +203,21 @@ describe.skipIf(!hasDb)('Worker', async () => {
     );
   });
 
+  it('does not count the time a job spends building', async () => {
+    const run: JobRunner = async (_j, ctx) => {
+      for (let ms = 0; ms < 900; ms += 50) {
+        ctx.buildTime(ms);
+        await new Promise((r) => setTimeout(r, 50));
+      }
+      ctx.signal.throwIfAborted();
+      return done();
+    };
+    await withWorker(run, { timeLimitMs: 400 }, async () => {
+      const id = await add();
+      await waitFor(statusIs(sql, id, 'done'));
+    });
+  });
+
   it('pauses every job on a usage limit and puts the job back', async () => {
     const run: JobRunner = async () => {
       throw new UsageLimitError('resets 3pm (Africa/Cairo)');

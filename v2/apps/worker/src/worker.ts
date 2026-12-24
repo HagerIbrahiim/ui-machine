@@ -37,6 +37,8 @@ export interface SlotContext {
   mask: (text: string) => string;
   /** Masks more values in this job's logs from now on (e.g. the requester's git token). */
   maskAlso: (values: string[]) => void;
+  /** How long the job has been building in all: that is the PC's speed, so it does not count for the time limit. */
+  buildTime: (totalMs: number) => void;
   /** Decrypted for this job's build box only. */
   secrets: ProjectSecrets;
 }
@@ -52,6 +54,7 @@ export interface WorkerOptions {
   run: JobRunner;
   /** Values masked in every job's logs on top of the project's secrets (the machine's own Claude token). */
   alwaysMasked?: string[];
+  /** The longest a job may work. The time it spends building does not count. */
   timeLimitMs: number;
   /** A slot takes no new job while free disk is under this. */
   minFreeBytes: number;
@@ -184,9 +187,14 @@ export class Worker {
     const log = new MaskedLogger({ mask: (s) => masker.mask(s) }, (kind, line) => writer.push(kind, line));
 
     const minutes = Math.round(this.o.timeLimitMs / 60_000);
-    const timer = setTimeout(
-      () => this.abort(job.id, 'timeout', `the job took longer than ${minutes} minutes, the limit`),
-      this.o.timeLimitMs,
+    const began = Date.now();
+    let builtMs = 0;
+    const timer = setInterval(
+      () => {
+        if (Date.now() - began - builtMs > this.o.timeLimitMs)
+          this.abort(job.id, 'timeout', `the job took longer than ${minutes} minutes, without its builds`);
+      },
+      Math.min(10_000, this.o.timeLimitMs / 5),
     );
     const beat = setInterval(() => {
       void heartbeat(sql, job.id, owner).then(
@@ -212,6 +220,7 @@ export class Worker {
         log,
         mask: (s) => masker.mask(s),
         maskAlso,
+        buildTime: (totalMs) => (builtMs = totalMs),
         secrets,
       });
       await writer.flush();
@@ -227,7 +236,7 @@ export class Worker {
       await this.settle(job, owner, entry, e as Error, log, masker);
       await writer.flush();
     } finally {
-      clearTimeout(timer);
+      clearInterval(timer);
       clearInterval(beat);
       this.running.delete(job.id);
       await this.o

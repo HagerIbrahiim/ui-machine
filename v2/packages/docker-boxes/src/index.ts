@@ -44,7 +44,8 @@ export interface DockerSandboxOptions {
   /** This worker's own container, joined to each job network to reach the build box. */
   selfContainer?: string;
   buildMemoryBytes?: number;
-  agentTimeoutMs?: number;
+  /** Told every few seconds how long this job has been building in all, so that a slow PC is not counted against Claude. */
+  onBuildTime?: (totalMs: number) => void;
 }
 
 const BUILD_ALIAS = 'build';
@@ -96,8 +97,10 @@ export class DockerSandbox implements Sandbox {
 
     // Safe to call twice (a cancel and the job's own end can both call it).
     let disposing: Promise<void> | null = null;
+    let clockTimer: NodeJS.Timeout | undefined;
     const dispose = () =>
       (disposing ??= (async () => {
+        clearInterval(clockTimer);
         for (const c of created) await c.remove({ force: true }).catch(() => undefined);
         for (const c of joined)
           await network.disconnect({ Container: c, Force: true }).catch(() => undefined);
@@ -156,8 +159,9 @@ export class DockerSandbox implements Sandbox {
           `NO_PROXY=${BUILD_ALIAS}`,
           `BUILD_URL=http://${BUILD_ALIAS}:${BUILD_SERVER_PORT}`,
           `BUILD_TOKEN=${token}`,
-          'BASH_DEFAULT_TIMEOUT_MS=3600000',
-          'BASH_MAX_TIMEOUT_MS=3600000',
+          // Longer than the build box lets one build run, so that Claude gets its answer.
+          'BASH_DEFAULT_TIMEOUT_MS=7200000',
+          'BASH_MAX_TIMEOUT_MS=7200000',
         ],
         HostConfig: {
           Mounts: [
@@ -184,6 +188,11 @@ export class DockerSandbox implements Sandbox {
       await agent.start();
       if (claudeVolume) await keepOnlyLogin(agent);
       await waitForBuildBox();
+      const clock = new BuildClock();
+      clockTimer = setInterval(
+        () => void buildHealth(buildHost).then((h) => o.onBuildTime?.(clock.read(h, Date.now()))),
+        5000,
+      );
     } catch (e) {
       await dispose();
       throw e;
@@ -192,7 +201,6 @@ export class DockerSandbox implements Sandbox {
     const agentContainer = created[1]!;
     const docker = this.docker;
     const log = o.log;
-    const agentTimeout = o.agentTimeoutMs ?? 90 * 60 * 1000;
 
     function callBuild(path: string): Promise<RenderOutcome> {
       return new Promise((resolve, reject) => {
@@ -222,15 +230,7 @@ export class DockerSandbox implements Sandbox {
 
     async function waitForBuildBox(): Promise<void> {
       for (let i = 0; i < 60; i++) {
-        const ok = await new Promise<boolean>((resolve) => {
-          const req = request({ host: buildHost, port: BUILD_SERVER_PORT, path: '/health' }, (res) => {
-            res.resume();
-            resolve(res.statusCode === 200);
-          });
-          req.on('error', () => resolve(false));
-          req.end();
-        });
-        if (ok) return;
+        if (await buildHealth(buildHost)) return;
         await new Promise((r) => setTimeout(r, 1000));
       }
       throw new Error('the build box did not start within 60 seconds');
@@ -298,22 +298,10 @@ export class DockerSandbox implements Sandbox {
         write: (chunk: Buffer) => (log.info(`claude: ${chunk.toString('utf8').trim()}`), true),
       };
       docker.modem.demuxStream(stream, stdout as NodeJS.WritableStream, stderr as NodeJS.WritableStream);
-      const timedOut = await new Promise<boolean>((resolve) => {
-        const timer = setTimeout(() => resolve(true), agentTimeout);
-        stream.on('end', () => (clearTimeout(timer), resolve(false)));
-      });
+      // The job's time limit removes the box, which ends this too.
+      await new Promise<void>((resolve) => stream.on('end', resolve));
       if (buffered) lines.push(o.mask(buffered));
       await writeFile(join(jobDir, `claude${run}.jsonl`), lines.join('\n'));
-      if (timedOut) {
-        await agentContainer.kill().catch(() => undefined);
-        return {
-          exitCode: 124,
-          finalMessage: 'STOPPED: Claude took longer than the time limit.',
-          costUsd: null,
-          usageLimited: false,
-          loginRefused: false,
-        };
-      }
       const { ExitCode } = await exec.inspect();
       return parseAgentStream(lines, ExitCode ?? 1);
     }
@@ -324,6 +312,45 @@ export class DockerSandbox implements Sandbox {
       runAgent,
       dispose,
     };
+  }
+}
+
+/** What the build box is doing, or null when it does not answer. */
+function buildHealth(host: string): Promise<BuildHealth | null> {
+  return new Promise((resolve) => {
+    const req = request({ host, port: BUILD_SERVER_PORT, path: '/health', timeout: 5000 }, (res) => {
+      let text = '';
+      res.on('data', (c: Buffer) => (text += c.toString('utf8')));
+      res.on('error', () => resolve(null));
+      res.on('end', () => {
+        try {
+          resolve(res.statusCode === 200 ? (JSON.parse(text) as BuildHealth) : null);
+        } catch {
+          resolve(null);
+        }
+      });
+    });
+    req.on('timeout', () => req.destroy());
+    req.on('error', () => resolve(null));
+    req.end();
+  });
+}
+
+export interface BuildHealth {
+  building: boolean;
+  buildMs: number;
+}
+
+/**
+ * The time spent building so far. A busy PC can leave the build box too slow to answer: a build that was running then
+ * is taken to be running still, until the box says otherwise.
+ */
+export class BuildClock {
+  private last: BuildHealth & { at: number } = { building: false, buildMs: 0, at: 0 };
+
+  read(health: BuildHealth | null, now: number): number {
+    if (health) this.last = { ...health, at: now };
+    return this.last.buildMs + (this.last.building ? now - this.last.at : 0);
   }
 }
 

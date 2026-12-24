@@ -522,7 +522,7 @@ describe('build helpers', () => {
 });
 
 describe('composeBuildRunner', () => {
-  async function setup(gradle: 'ok' | 'compile-error' | 'draw-error', extra: Record<string, string> = {}) {
+  async function setup(gradle: 'ok' | 'compile-error' | 'draw-error' | 'hangs', extra: Record<string, string> = {}) {
     const mode: { gradle: typeof gradle; texts?: object[] } = { gradle };
     const root = tmp();
     const shared = join(root, 'shared');
@@ -568,6 +568,7 @@ describe('composeBuildRunner', () => {
           return { code: 0, output: '' };
         }
         if (cmd === 'bash') {
+          if (mode.gradle === 'hangs') return { code: 124, output: '' };
           if (mode.gradle === 'compile-error')
             return { code: 1, output: 'e: Card.kt:1 Unresolved reference: Foo\nBUILD FAILED' };
           if (mode.gradle === 'draw-error') {
@@ -608,6 +609,12 @@ describe('composeBuildRunner', () => {
     });
     return { runner, calls, priv, out, mode };
   }
+
+  it('stops a build that hangs, and the Gradle that goes on behind it', async () => {
+    const { runner, calls } = await setup('hangs');
+    expect(await runner.render()).toMatchObject({ ok: false, kind: 'too-long', log: expect.stringContaining('60 minutes') });
+    expect(calls.at(-1)).toBe('pkill -9 -f GradleDaemon');
+  });
 
   it('builds on a private copy, measures every state and makes the pictures', async () => {
     const { runner, calls, priv, out } = await setup('ok');
