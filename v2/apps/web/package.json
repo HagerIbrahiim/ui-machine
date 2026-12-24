@@ -10,6 +10,8 @@
     "typecheck": "tsc --noEmit -p tsconfig.json"
   },
   "dependencies": {
+    "@fontsource-variable/jetbrains-mono": "^5.3.1",
+    "@fontsource-variable/mona-sans": "^5.3.1",
     "@uim/auth": "*",
     "@uim/core": "*",
     "@uim/providers": "*",

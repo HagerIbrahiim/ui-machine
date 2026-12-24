@@ -3,7 +3,11 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { Shot } from '@/lib/shot';
-import { button } from '@/lib/ui';
+import { STAGES, reached } from '@/lib/stages';
+import { button, quietButton } from '@/lib/ui';
+import { burst } from '@/components/fx';
+import { Check, Close } from '@/components/icons';
+import { Pip, type Mood } from '@/components/pip';
 import type { JobStatusView } from './status';
 
 export interface Line {
@@ -24,13 +28,6 @@ const said: Record<string, string> = {
   stopped: 'Stopped',
   cancelled: 'Cancelled',
   failed: 'Failed',
-};
-
-const colour: Record<string, string> = {
-  done: 'text-green-700',
-  stopped: 'text-amber-700',
-  failed: 'text-red-700',
-  cancelled: 'text-slate-500',
 };
 
 /** A line worth jumping to when the job did not end well. */
@@ -106,14 +103,26 @@ export function Progress({
     else if (!finished) box.scrollTop = box.scrollHeight;
   }, [lines.length, showLogs, problemSeq, finished]);
 
+  // It was watched to the end, and it worked.
+  useEffect(() => {
+    if (status.status === 'done' && initialStatus.status !== 'done')
+      burst({ x: innerWidth / 2, y: innerHeight / 3 }, { n: 90, speed: 620 });
+  }, [status.status, initialStatus.status]);
+
   const steps = lines.filter((l) => l.kind === 'step');
+  const bad = BAD.includes(status.status);
+  const started = steps.length > 0;
+  const stage = reached(steps.map((s) => s.line));
+  const mood: Mood =
+    status.status === 'done' ? 'happy' : finished ? 'sleep' : status.status === 'running' ? 'work' : 'awake';
 
   return (
     <>
-      <section className="mb-6 rounded-lg border border-slate-200 bg-white p-5 shadow-sm">
-        <div className="flex items-start justify-between gap-4">
-          <div>
-            <p className={`text-lg font-semibold ${colour[status.status] ?? ''}`}>
+      <section className="panel mb-6 p-6 sm:p-8">
+        <div className="flex flex-wrap items-center gap-x-6 gap-y-5">
+          <Pip mood={mood} className="w-20 shrink-0" />
+          <div className="min-w-0 flex-1 basis-60">
+            <p className={`text-2xl font-semibold tracking-tight ${bad ? 'text-figma' : ''}`}>
               {design
                 ? design.fileOpen
                   ? 'Reading the design from Figma'
@@ -121,14 +130,10 @@ export function Progress({
                 : (said[status.status] ?? status.status)}
               {!design && status.position ? ` (place ${status.position})` : ''}
             </p>
-            {status.status === 'running' && status.step && (
-              <p className="mt-1 text-sm text-slate-700">{status.step}</p>
-            )}
-            {status.reason && status.status !== 'done' && (
-              <p className="mt-1 text-sm text-slate-700">{status.reason}</p>
-            )}
+            {status.status === 'running' && status.step && <p className="mt-1.5 text-mist">{status.step}</p>}
+            {status.reason && status.status !== 'done' && <p className="mt-1.5 text-mist">{status.reason}</p>}
           </div>
-          <div className="flex shrink-0 items-center gap-2">
+          <div className="flex shrink-0 flex-wrap items-center gap-3">
             {status.prUrl && (
               <a href={status.prUrl} className={button} target="_blank" rel="noreferrer">
                 Open the pull request
@@ -136,35 +141,62 @@ export function Progress({
             )}
             {!finished && cancelAction && status.status !== 'cancel_requested' && (
               <form action={cancelAction}>
-                <button className="rounded-md border border-slate-300 px-3 py-1.5 text-sm font-medium text-slate-700 hover:bg-slate-50">
-                  Cancel
-                </button>
+                <button className={quietButton}>Cancel</button>
               </form>
             )}
             {finished && runAgainAction && (
               <form action={runAgainAction}>
-                <button className="rounded-md border border-slate-300 px-3 py-1.5 text-sm font-medium text-slate-700 hover:bg-slate-50">
-                  Run again
-                </button>
+                <button className={quietButton}>Run again</button>
               </form>
             )}
           </div>
         </div>
 
-        {steps.length > 0 && (
-          <ol className="mt-5 space-y-1.5 border-l border-slate-200 pl-4 text-sm">
+        <ol className="mt-8 grid grid-cols-6 gap-1.5 sm:gap-2" aria-label="Stages">
+          {STAGES.map((name, i) => {
+            const past = status.status === 'done' || (started && i < stage);
+            const now = started && status.status !== 'done' && i === stage;
+            return (
+              <li key={name} aria-current={now && !finished ? 'step' : undefined} className="min-w-0">
+                <span
+                  className={`block h-1.5 rounded-full transition-colors duration-700 ${
+                    past
+                      ? 'bg-built'
+                      : now && bad
+                        ? 'bg-figma'
+                        : now && !finished
+                          ? 'animate-[shimmer_1.8s_linear_infinite] bg-[linear-gradient(90deg,var(--color-spark),#e6b3b8,var(--color-spark))] bg-[length:200%_100%]'
+                          : 'bg-line-strong'
+                  }`}
+                />
+                <span
+                  className={`mt-2.5 hidden items-center gap-1.5 text-xs font-semibold sm:flex ${
+                    now ? (bad ? 'text-figma' : 'text-fog') : past ? 'text-built' : 'text-haze'
+                  }`}
+                >
+                  {past && <Check className="h-3.5 w-3.5 shrink-0" />}
+                  {now && bad && <Close className="h-3.5 w-3.5 shrink-0" />}
+                  {name}
+                </span>
+              </li>
+            );
+          })}
+        </ol>
+
+        {started && (
+          <ol className="mt-7 space-y-2 border-t border-line pt-6 text-sm">
             {steps.map((s, i) => {
               const current = live && i === steps.length - 1;
-              const bad = /^(FAILED|STOPPED|CANCELLED|WARNING)/.test(s.line);
+              const warn = /^(FAILED|STOPPED|CANCELLED|WARNING)/.test(s.line);
               return (
-                <li key={s.seq} className={`relative ${bad ? 'text-amber-800' : ''}`}>
+                <li key={s.seq} className={`flex items-baseline gap-3 ${warn ? 'text-figma' : current ? '' : 'text-mist'}`}>
+                  <span className="shrink-0 font-mono text-xs text-haze">{time(s.at)}</span>
                   <span
-                    className={`absolute -left-[21px] top-1.5 h-2.5 w-2.5 rounded-full ${
-                      current ? 'animate-pulse bg-blue-600' : bad ? 'bg-amber-500' : 'bg-slate-300'
+                    className={`h-2 w-2 shrink-0 rounded-full ${
+                      current ? 'animate-pulse bg-spark' : warn ? 'bg-figma' : 'bg-[#dcb1b8]'
                     }`}
                   />
-                  <span className="mr-2 font-mono text-xs text-slate-400">{time(s.at)}</span>
-                  {s.line}
+                  <span className={`min-w-0 break-words ${current ? 'font-semibold' : ''}`}>{s.line}</span>
                 </li>
               );
             })}
@@ -172,48 +204,49 @@ export function Progress({
         )}
         {design && !design.fileOpen && <OpenPlugin otherFile={design.otherFile} />}
         {design?.fileOpen && (
-          <p className="mt-3 text-sm text-slate-500">
+          <p className="mt-5 text-sm text-mist">
             Keep the plugin open in Figma until this is done. The first screen of a big file can take 3
             minutes.
           </p>
         )}
         {steps.length === 0 && !design && status.status === 'queued' && (
-          <p className="mt-3 text-sm text-slate-500">
+          <p className="mt-5 text-sm text-mist">
             It starts when a worker is free. This page updates by itself.
           </p>
         )}
       </section>
 
-      <section className="mb-6 rounded-lg border border-slate-200 bg-white shadow-sm">
+      <section className="panel mb-6 overflow-hidden">
         <button
           type="button"
           onClick={() => setShowLogs((v) => !v)}
-          className="flex w-full items-center justify-between px-5 py-3 text-left text-base font-semibold"
+          className="flex w-full items-center justify-between px-6 py-4 text-left font-semibold sm:px-8"
+          aria-expanded={showLogs}
         >
           <span>
-            Logs <span className="text-sm font-normal text-slate-500">({lines.length} lines)</span>
+            Logs <span className="text-sm font-normal text-haze">({lines.length} lines)</span>
           </span>
-          <span className="text-sm text-slate-500">{showLogs ? 'Hide' : 'Show'}</span>
+          <span className="text-sm text-mist">{showLogs ? 'Hide' : 'Show'}</span>
         </button>
         {showLogs && (
           <pre
             ref={logBox}
-            className="max-h-[32rem] overflow-auto border-t border-slate-200 bg-slate-950 px-4 py-3 font-mono text-xs leading-5 text-slate-200"
+            className="max-h-[32rem] overflow-auto bg-[#26121a] px-6 py-5 font-mono text-xs leading-6 text-[#e9d5d8]"
           >
             {lines.map((l) => (
               <div
                 key={l.seq}
                 data-seq={l.seq}
-                className={`whitespace-pre-wrap break-all ${l.seq === problemSeq ? 'bg-red-900/60' : ''} ${
+                className={`whitespace-pre-wrap break-all ${l.seq === problemSeq ? 'rounded bg-[#8f2a20]' : ''} ${
                   l.kind === 'step' ? 'font-semibold text-white' : ''
                 }`}
               >
-                <span className="select-none text-slate-500">{time(l.at)} </span>
+                <span className="text-[#b08a92] select-none">{time(l.at)} </span>
                 {l.kind === 'step' ? '▶ ' : '  '}
                 {l.line}
               </div>
             ))}
-            {lines.length === 0 && <span className="text-slate-500">No lines yet.</span>}
+            {lines.length === 0 && <span className="text-[#b08a92]">No lines yet.</span>}
           </pre>
         )}
       </section>
@@ -224,8 +257,8 @@ export function Progress({
 /** The plugin is not open in the design's file. The job goes on by itself once it is. */
 function OpenPlugin({ otherFile }: { otherFile: string | null }) {
   return (
-    <div role="status" className="mt-3 rounded-md border border-amber-200 bg-amber-50 p-3 text-sm">
-      <p className="font-medium">Open the plugin in this design&rsquo;s file</p>
+    <div role="status" className="note note-warn mt-6 p-5!">
+      <p className="text-base font-semibold">Open the plugin in this design&rsquo;s file</p>
       {otherFile && (
         <p className="mt-1">It is open in &ldquo;{otherFile}&rdquo;, but the link is from another file.</p>
       )}
@@ -236,7 +269,7 @@ function OpenPlugin({ otherFile }: { otherFile: string | null }) {
           used it since Figma started.
         </li>
       </ol>
-      <p className="mt-1 text-slate-600">This page goes on by itself.</p>
+      <p className="mt-2">This page goes on by itself.</p>
       <Shot name="run" alt="Figma menu, Plugins, Development, UI Machine" />
     </div>
   );

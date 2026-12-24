@@ -2,23 +2,23 @@
 
 import { useEffect, useState, type ReactNode } from 'react';
 import { useRouter } from 'next/navigation';
+import { Check } from '@/components/icons';
+import { burst } from '@/components/fx';
 import { Shot } from '@/lib/shot';
 import { Card, button } from '@/lib/ui';
-
-const link = 'font-medium text-blue-700 hover:underline';
 
 const STEPS: Array<{ title: string; body: ReactNode }> = [
   {
     title: 'Download the plugin',
     body: (
       <>
-        <a href="/figma-plugin/download" className={`${button} inline-block`}>
+        <a href="/figma-plugin/download" className={button}>
           Download
         </a>
         <p className="mt-3">
           Then open your Downloads folder, right-click <b>ui-machine-figma.zip</b> → <b>Extract All</b>.
         </p>
-        <p className="mt-1 text-slate-600">Keep the new folder: Figma reads the plugin from it.</p>
+        <p className="mt-1 text-mist">Keep the new folder: Figma reads the plugin from it.</p>
       </>
     ),
   },
@@ -30,9 +30,9 @@ const STEPS: Array<{ title: string; body: ReactNode }> = [
           Open any design file you can edit, in the <b>Figma desktop app</b>. Figma in the browser cannot add
           this plugin.
         </p>
-        <p className="mt-1 text-slate-600">
+        <p className="mt-1 text-mist">
           No app yet?{' '}
-          <a href="https://www.figma.com/downloads/" target="_blank" rel="noreferrer" className={link}>
+          <a href="https://www.figma.com/downloads/" target="_blank" rel="noreferrer" className="link">
             Get it from Figma
           </a>
           , it is free.
@@ -108,6 +108,7 @@ export function ConnectSteps({
       const res = await fetch('/figma-plugin/status').catch(() => null);
       if (!res?.ok || !((await res.json()) as { connected: boolean }).connected) return;
       setPicked(null);
+      burst({ x: innerWidth / 2, y: innerHeight / 3 }, { n: 90, speed: 620 });
       router.refresh();
     };
     const t = setInterval(check, 2000);
@@ -120,44 +121,44 @@ export function ConnectSteps({
   }, [connected, router]);
 
   return (
-    <Card title={connected ? '✓ Figma is connected' : 'Connect your Figma'}>
-      <p className="mb-4 text-sm text-slate-600">
+    <Card title={connected ? 'Figma is connected' : 'Connect your Figma'}>
+      <p className="mb-7 text-mist">
         {connected
           ? 'All steps are done. You do not do them again.'
           : 'About 3 minutes, once only. It is free. After that you only paste links.'}
       </p>
-      <div className="flex flex-col gap-6 sm:flex-row">
-        <ol className="shrink-0 space-y-1 text-sm sm:w-60">
+      <div className="flex flex-col gap-8 sm:flex-row">
+        <ol className="shrink-0 space-y-1 text-sm sm:w-72">
           {STEPS.map((s, i) => (
             <li key={s.title}>
               <button
                 type="button"
                 onClick={() => setPicked(i)}
                 aria-current={i === at ? 'step' : undefined}
-                className={`flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left ${
-                  i === at ? 'bg-slate-100 font-medium' : 'text-slate-600 hover:bg-slate-50'
+                className={`flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left transition-colors duration-300 ${
+                  i === at ? 'bg-ink-700/70 font-semibold' : 'text-mist hover:bg-ink-700/35'
                 }`}
               >
                 <span
-                  className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-xs ${
+                  className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-xs font-bold transition-colors duration-500 ${
                     connected || i < at
-                      ? 'bg-green-600 text-white'
+                      ? 'bg-built text-white'
                       : i === at
-                        ? 'bg-slate-900 text-white'
-                        : 'bg-slate-200'
+                        ? 'bg-spark text-white'
+                        : 'border border-line-strong text-haze'
                   }`}
                 >
-                  {connected || i < at ? '✓' : i + 1}
+                  {connected || i < at ? <Check className="h-3.5 w-3.5" /> : i + 1}
                 </span>
                 {s.title}
               </button>
             </li>
           ))}
         </ol>
-        <div className="min-w-0 flex-1 text-sm">
+        <div key={at} className="min-w-0 flex-1 animate-[rise_.5s_var(--ease-out-soft)] leading-relaxed">
           {step ? (
             <>
-              <h3 className="mb-2 text-base font-semibold">
+              <h3 className="mb-4 text-2xl font-bold tracking-tight">
                 {at + 1}. {step.title}
               </h3>
               {step.body}
@@ -168,7 +169,7 @@ export function ConnectSteps({
                       Done, next step
                     </button>
                   ) : (
-                    <p role="status" className="text-slate-600">
+                    <p role="status" className="text-mist">
                       Waiting for Figma… This page changes by itself when you are connected.
                     </p>
                   )}
@@ -176,7 +177,7 @@ export function ConnectSteps({
                     <button
                       type="button"
                       onClick={() => setPicked(at - 1)}
-                      className="text-slate-500 hover:text-slate-900"
+                      className="text-mist hover:text-fog"
                     >
                       Back
                     </button>

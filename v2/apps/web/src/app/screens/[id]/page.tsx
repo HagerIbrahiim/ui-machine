@@ -33,7 +33,7 @@ export default async function ScreenJob({
   const finished = FINISHED.includes(job.status);
   return (
     <>
-      <h1 className="mb-6 text-xl font-semibold">{r.screenName}</h1>
+      <h1 className="display mb-7 text-4xl">{r.screenName}</h1>
       <ErrorNote error={error} />
       <Progress
         jobId={job.id}
@@ -45,50 +45,50 @@ export default async function ScreenJob({
       {job.result && <Result jobId={job.id} result={job.result} />}
       <Card title="Request">
         <dl className="grid grid-cols-[8rem_1fr] gap-y-2 text-sm">
-          <dt className="text-slate-500">Job</dt>
+          <dt className="text-haze">Job</dt>
           <dd className="font-mono text-xs">{job.id}</dd>
-          <dt className="text-slate-500">Project</dt>
+          <dt className="text-haze">Project</dt>
           <dd className="flex items-center gap-2">
             {project.repo} <ProviderTag provider={project.provider} />
           </dd>
-          <dt className="text-slate-500">Base branch</dt>
+          <dt className="text-haze">Base branch</dt>
           <dd className="font-mono text-xs">
             {r.target.kind === 'new-branch' ? r.target.base : `${r.target.branch} (existing)`}
           </dd>
-          <dt className="text-slate-500">Figma</dt>
+          <dt className="text-haze">Figma</dt>
           <dd className="break-all">
-            <a href={r.figmaUrl} className="text-blue-700 hover:underline" target="_blank" rel="noreferrer">
+            <a href={r.figmaUrl} className="link" target="_blank" rel="noreferrer">
               {r.figmaUrl}
             </a>
           </dd>
-          <dt className="text-slate-500">States</dt>
+          <dt className="text-haze">States</dt>
           <dd>
             {r.frames.map((f) => (
               <div key={f.nodeId}>
-                {f.state} <span className="font-mono text-xs text-slate-500">{f.nodeId}</span>
-                {f.isDefault && <span className="ml-1 text-xs text-slate-500">(default)</span>}
+                {f.state} <span className="font-mono text-xs text-haze">{f.nodeId}</span>
+                {f.isDefault && <span className="ml-1 text-xs text-haze">(default)</span>}
               </div>
             ))}
           </dd>
           {r.module && (
             <>
-              <dt className="text-slate-500">Module</dt>
+              <dt className="text-haze">Module</dt>
               <dd className="font-mono text-xs">{r.module}</dd>
             </>
           )}
           {r.notes && (
             <>
-              <dt className="text-slate-500">Notes</dt>
+              <dt className="text-haze">Notes</dt>
               <dd className="whitespace-pre-wrap">{r.notes}</dd>
             </>
           )}
-          <dt className="text-slate-500">Asked by</dt>
+          <dt className="text-haze">Asked by</dt>
           <dd>
             {job.requester}, {job.createdAt.toLocaleString('en-GB', { timeZone: 'Africa/Cairo' })}
           </dd>
         </dl>
       </Card>
-      <Link href="/" className="text-sm text-blue-700 hover:underline">
+      <Link href="/" className="text-sm link">
         ← All my screens
       </Link>
     </>
