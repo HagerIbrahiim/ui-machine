@@ -1,0 +1,141 @@
+# Handoff: trials and quality review of UI Machine v2
+
+Written 2026-12-24. For a new session that builds more screens and judges the result.
+
+## The goal
+
+UI Machine turns a Figma frame into a Jetpack Compose pull request. The first version (the PoC) gave very good code.
+Version 2 lost part of that. We put it back, in a way that works for **any** project, not only Mobil Care.
+
+**Your job:** build new screens, compare each one with Figma, read its code, and fix causes in UI Machine itself.
+Do not repair the screen by hand: the next screen would have the same fault.
+
+## What was wrong, and where it stands
+
+"Seen" = seen working in a real trial. "Not seen" = the fix is in, but no trial has shown it yet.
+
+| # | Problem in the old NewHome screen | What we did | State |
+|---|---|---|---|
+| 1 | Wrong font | The render refuses to measure until the app's own theme is used | Seen |
+| 2 | One file of 872 lines | Split by sections; the check reports files over 400 lines | Seen (biggest is 162) |
+| 3 | Sizes and colours written as numbers | Claude gets a list of the app's names for this screen's values; the check reports the rest | Seen (95 → 16 raw `.dp`) |
+| 4 | Text styles made from scratch | Start from a style of the app's theme, change only what differs | Seen |
+| 5 | Bottom bar, header and cards built again | Claude gets a list of the app's composables; "looks different" is not a reason to build new | Seen in trial 2 only |
+| 6 | Tabs and steps drawn as a fixed picture | State comes from the UI model; items come from a list | Seen |
+| 7 | The team's skill was never opened | The Compose skill is now in the prompt in full, found by its description, not its name | Seen |
+| 8 | Ring, badge and thin light edges missing | Principle 4: everything visible is built | Partly: new code only, see "Open points" |
+| 9 | Line heights fitted to one text | Use a line height only when Figma gives a number | Seen |
+| 10 | Many runs lost on setting up the theme | Mobil Care's `rules.md` has the full set-up | Seen (9 runs → 3) |
+| 11 | False "wrong colour" on a see-through card | Reported as "unmeasured" now | Tested in unit tests, not looked at in a trial |
+| 12 | The team's broken unit tests stopped the job | Only the drawing test is compiled | Seen |
+| 13 | First build took about an hour | Android build-tools are inside the image now | **Not seen:** no job was timed since |
+
+## The rules: four principles
+
+The full text is in `v2/packages/adapter-compose/rules/compose.md`. In short:
+
+1. **The screen is part of an app that already exists.** How does the app do this today?
+2. **Figma shows one moment of a living screen.** What changes for another user, language or phone?
+3. **Someone will change this code later.** Is each thing easy to find, and in one place?
+4. **Everything visible in the design is built.** Is anything in the picture missing from mine?
+
+### Where a new rule goes
+
+Do not add every lesson to `compose.md`. Each line there takes attention from the others.
+
+| Kind of rule | Place |
+|---|---|
+| Clear yes or no | `v2/packages/adapter-compose/src/code-check.ts` |
+| A fact in the app's code | `src/app-names.ts`, `src/app-components.ts` (read for every job) |
+| Needs judgement | One of the four principles in `rules/compose.md` |
+| Needed only sometimes | A tip that `render` prints |
+| About one team | That team's repo: `.claude/skills`, `.ui-machine/` |
+
+Mobil Care's own rules are in `.ui-machine/` on its branch `ui/compose-upgrade`.
+
+## Results so far (same screen: NewHome)
+
+| | Old | Trial 1 (Sonnet 5.5) | Trial 2 (Opus 5.5) |
+|---|---|---|---|
+| Biggest file (lines) | 872 | 311 | 162 |
+| Raw `.dp` | 95 | 44 | 16 |
+| Raw colours | 16, scattered | 12, in one place | 3, in one place |
+| Bottom bar and wallet card | built again | built again | the app's own |
+| Render runs | not counted | 9 | 3 |
+| Layers measured | not counted | 65 of 70 | **23 of 62** |
+| Differences | not counted | 1 high, 19 medium | 0 high, 12 medium |
+| Cost at API prices | not counted | about $1.73 | about $4.25 |
+
+**Read these numbers with care:**
+- Trial 2 has fewer differences **partly because fewer layers were measured**. Layers inside a reused component carry no
+  tag. So look at the picture yourself; do not trust "0 high" alone.
+- Trial 2 changed the model, the rules and the module (`app` → `single_owner`) together. We cannot say how much each helped.
+- Both trials are the same screen. The rules were improved while looking at it, so **a different screen is the real test**.
+
+Local copies, on the user's PC only (company data, never commit them):
+- Pictures: `logs/trials/newhome-old.png`, `newhome-trial-1.png`, `newhome-trial-2.png`
+- Code: `repo.git`, branches `ui-machine/newhomescreen-3ae0d9` (trial 1) and `ui-machine/newhomescreen-701576` (trial 2)
+
+## Open points
+
+1. **Design against component.** When Figma differs from a component the app has, who wins? The user has not answered.
+   Today the app's component wins. In trial 2 that made the wallet card 29dp taller than in Figma, with other texts.
+2. **Pictures that load later** (avatar, truck) are empty in the render. Look at them on a phone.
+3. **Shared files.** Trial 2 changed `MobilBaseButton` (new `minHeight`) and `SpotlightModifier` (does nothing in a
+   preview). Small, but someone in the team must review such changes.
+4. **The first build's time** with the new image.
+5. **A design sent from the Figma plugin** has not been built into a screen yet.
+6. **Private build values** are not saved on the site for the Bitbucket project. If the first build fails for them, the
+   user types them on the project's page. Never ask for them in chat.
+7. **For the Mobil Care team:** two test files in `single_owner` (`ResolveHomeSingleTutorialUseCaseTest`,
+   `ResolveHomeWalkthroughUseCaseTest`) use `TotalUserMaintenanceActivityTutorial`, which does not exist.
+
+## How to run a trial
+
+1. Check: 8 GB or more free on C (the worker refuses less), Docker open, no other big build running.
+2. The user connects Figma once: `http://localhost:3000/figma-plugin`.
+3. In Figma: select the frame → UI Machine plugin → **Send**.
+4. On the site: project `trianglz/mobil_care`, base branch `ui/compose-upgrade`, and the module the screen belongs to.
+5. Keep the PC and Docker open until the pull request is there.
+
+Good screens to try next, one of each:
+- one with several states (empty, error, loaded)
+- one with a long list or a form
+- one that is mostly new, with little to reuse
+
+## How to review the result
+
+**The picture** (side by side in the pull request), part by part:
+- [ ] Font, weights, Arabic digits
+- [ ] Every icon is the same drawing (outlined is not filled)
+- [ ] Thin borders, shadows, gradients, badges
+- [ ] Spacing and heights; nothing cut or missing
+- [ ] How many layers were measured, and which were not
+
+**The code**, read it yourself:
+- [ ] App components reused; each new one has a real reason
+- [ ] Sizes, colours and text styles come from the app's theme
+- [ ] States come from the model; repeated items come from a list; presses go out as lambdas
+- [ ] Files are split and named like the neighbouring feature
+- [ ] Changes to shared files are small and keep other screens the same
+- [ ] A preview for each state
+
+**Then**, for each fault: find why UI Machine allowed it, choose the place from "Where a new rule goes", fix it there with a
+test, and note it in the log below.
+
+## Trial log
+
+| Date | Screen | Model | First build (min) | Total (min) | Runs | Measured | High / medium | Main faults | Fixed in |
+|---|---|---|---|---|---|---|---|---|---|
+| 2026-12-23 | NewHome (trial 1) | Sonnet 5.5 | 7 | 25 | 9 | 65/70 | 1 / 19 | Bottom bar and wallet card built again | `56681e0` |
+| 2026-12-23 | NewHome (trial 2) | Opus 5.5 | 64 | 82 | 3 | 23/62 | 0 / 12 | Slow first build; wallet card differs from Figma | `f167505` (build only) |
+| | | | | | | | | | |
+
+## Working rules from the user
+
+- Decide with best practices, no workarounds. Ask only when the choice is really the user's.
+- Finished and checked fixes in `HagerIbrahiim/ui-machine` go to `main` without asking.
+- In Mobil Care, push only to `ui/compose-upgrade` and the `ui-machine/*` branches made from it.
+- Answer in simple Egyptian Arabic, short, with the honest result even when it is not better.
+- Another session owns the live site's stack (`uim-*`) and the branch `personal-claude`. Ask it before you change either.
+- Never "Reset to factory defaults" in Docker, and never delete the Figma login volumes.
