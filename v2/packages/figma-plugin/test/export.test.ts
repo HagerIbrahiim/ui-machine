@@ -7,7 +7,7 @@ const source = await readFile(join(import.meta.dirname, '../src/export.js'), 'ut
 /** The plugin's main side has no modules, so its code runs here as Figma runs it. */
 function plugin(now: () => number) {
   const postMessage = vi.fn();
-  const make = new Function('figma', 'Date', `${source}\nreturn { uimExport, uimTick };`);
+  const make = new Function('figma', 'Date', `${source}\nreturn { uimExport, uimTick, uimShort };`);
   return { postMessage, ...make({ ui: { postMessage } }, { now }) };
 }
 
@@ -37,4 +37,18 @@ it('gives the error of an export that fails', async () => {
   const failed = uimExport({ exportAsync: () => Promise.reject(new Error('No visible layers.')) }, {});
   uimTick();
   await expect(failed).rejects.toThrow('No visible layers.');
+});
+
+it('makes big pictures short to compare, and still tells them and the drawing around them apart', () => {
+  const { uimShort } = plugin(() => 0);
+  const picture = (end: string) => 'iVBORw0KGgo'.repeat(100_000) + end;
+  const svg = (colour: string, end: string) =>
+    uimShort({ text: `<svg fill="${colour}"><image href="data:image/png;base64,${picture(end)}"/></svg>` })
+      .text;
+  expect(svg('#fff', 'AAAA').length).toBeLessThan(5000);
+  expect(svg('#fff', 'AAAA')).toBe(svg('#fff', 'AAAA'));
+  expect(svg('#fff', 'AAAA')).not.toBe(svg('#fff', 'BBBB'));
+  expect(svg('#fff', 'AAAA')).not.toBe(svg('#eee', 'AAAA'));
+  expect(uimShort({ base64: picture('AAAA') }).base64).not.toBe(uimShort({ base64: picture('BBBB') }).base64);
+  expect(uimShort({ text: '<svg/>' })).toEqual({ text: '<svg/>' });
 });

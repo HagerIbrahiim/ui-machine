@@ -23,3 +23,29 @@ function uimExport(node, options) {
 function uimTick() {
   for (const one of [...uimWaiting]) if (Date.now() >= one.next) one.start();
 }
+
+/**
+ * Design Twin compares assets letter by letter, which takes minutes for big pictures: the plugin's code runs slowly.
+ * Here a few letters from all over a picture stand for it, with its length and its end, where a PNG has a checksum.
+ */
+function uimShort(asset) {
+  if (asset.text == null) return asset.base64 == null ? asset : { ...asset, base64: uimSample(asset.base64) };
+  const { text } = asset;
+  let out = '';
+  let from = 0;
+  for (let at = text.indexOf(';base64,'); at >= 0; at = text.indexOf(';base64,', from)) {
+    const end = text.indexOf('"', at);
+    if (end < 0) break;
+    out += text.slice(from, at) + uimSample(text.slice(at, end));
+    from = end;
+  }
+  return { ...asset, text: out + text.slice(from) };
+}
+
+function uimSample(picture) {
+  const step = Math.ceil(picture.length / 500);
+  if (step < 8) return picture;
+  let out = `${picture.length}:`;
+  for (let i = 0; i < picture.length; i += step) out += picture.slice(i, i + 4);
+  return out + picture.slice(-64);
+}

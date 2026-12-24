@@ -16,8 +16,14 @@ const [theirs, exports, ours, page, pack] = await Promise.all([
   readFile(join(here, 'src', 'pack.js'), 'utf8'),
 ]);
 // Every export goes through ours, which also works while other windows cover Figma.
-const code = theirs.replace(/\b(node|n)\.exportAsync\(/g, 'uimExport($1, ');
-if (code === theirs || /\.exportAsync\(/.test(code)) throw new Error("Design Twin's exports have changed");
+const code = theirs
+  .replace(/\b(node|n)\.exportAsync\(/g, 'uimExport($1, ')
+  // Both are very slow on big pictures, and Figma stands still meanwhile.
+  .replace('function toBase64(bytes) {', '$& return figma.base64Encode(bytes);')
+  .replace('function contentHash(a) {', '$& a = uimShort(a);');
+const expected = [/uimExport\(/, /figma\.base64Encode/, /uimShort\(/];
+if (/\.exportAsync\(/.test(code) || !expected.every((e) => e.test(code)))
+  throw new Error("Design Twin's exports have changed");
 await writeFile(join(dist, 'code.js'), `${exports}\n${code}\n${ours}`);
 // The window is one file, so pack.js goes inside it.
 const place = '/* pack.js goes here */';
