@@ -7,3 +7,9 @@ export function pack<S extends { frames: Frame<Asset>[] }>(
   frames: Frame<Omit<Asset, 'base64'> & { picture?: number }>[];
   pictures: string[];
 };
+
+export function retryLostConnection<T>(
+  read: () => Promise<T>,
+  sleep: (ms: number) => Promise<unknown>,
+  tries?: number,
+): Promise<T>;

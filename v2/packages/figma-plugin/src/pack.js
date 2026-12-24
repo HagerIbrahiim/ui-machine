@@ -36,3 +36,15 @@ export function pack(sent) {
   const frames = sent.frames.map((f) => ({ ...f, assets: (f.assets || []).map(packAsset) }));
   return { ...sent, frames, pictures };
 }
+
+/**
+ * Figma loads a big file's pages while a frame is read, and gives up when its own server is silent for 10 seconds.
+ * The pages it has stay loaded, so trying again goes on from there. Any other error is final.
+ */
+export function retryLostConnection(read, sleep, tries = 4) {
+  return read().catch(async (e) => {
+    if (tries <= 1 || !/connection to Figma/i.test(e.message)) throw e;
+    await sleep(5000);
+    return retryLostConnection(read, sleep, tries - 1);
+  });
+}

@@ -20,6 +20,6 @@ const place = '/* pack.js goes here */';
 if (!page.includes(place)) throw new Error('ui.html has no place for pack.js');
 await writeFile(
   join(dist, 'ui.html'),
-  page.replace(place, () => pack.replace('export function', 'function')),
+  page.replace(place, () => pack.replaceAll('export function', 'function')),
 );
 await copyFile(join(twin, 'LICENSE'), join(dist, 'LICENSE-design-twin.txt'));

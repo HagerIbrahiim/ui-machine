@@ -243,7 +243,7 @@
     try {
       let frame;
       try {
-        frame = await call('exportNode', { nodeId: read.nodeId });
+        frame = await retryLostConnection(() => call('exportNode', { nodeId: read.nodeId }), sleep);
       } catch (e) {
         await site('/api/plugin/failed', { body: JSON.stringify({ id: read.id, error: e.message }) });
         throw e;
