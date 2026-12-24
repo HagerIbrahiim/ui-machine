@@ -47,6 +47,9 @@
     font-weight: 600;
     letter-spacing: 4px;
   }
+  #busy {
+    margin: 12px 0 0;
+  }
   .muted {
     color: var(--figma-color-text-secondary);
   }
@@ -72,10 +75,13 @@
   <button class="quiet" id="cancel">Cancel</button>
 </section>
 
-<section id="send" hidden>
-  <h1>Send to UI Machine</h1>
-  <div id="picked"></div>
-  <button id="send-button">Send</button>
+<section id="ready" hidden>
+  <h1>✓ Connected</h1>
+  <p>
+    Keep this window open and paste your frame links on UI Machine. It reads them from this file by itself.
+  </p>
+  <button id="site-button">Open UI Machine</button>
+
   <p class="muted" id="busy" role="status"></p>
   <button class="quiet" id="disconnect">Disconnect</button>
 </section>
@@ -84,20 +90,17 @@
 
 <script>
   const SITE = '__SITE__'; // the website puts its own address here
-  const MAX_FRAMES = 12;
   /* pack.js goes here */
-  const KINDS = ['FRAME', 'COMPONENT', 'INSTANCE', 'GROUP'];
   const $ = (id) => document.getElementById(id);
   const main = (m) => parent.postMessage({ pluginMessage: m }, '*');
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
   let key = null;
-  let frames = [];
-  let sending = false;
+  let run = 0; // only the newest wait for links goes on
   let attempt = 0; // a newer Connect or a Cancel ends the older wait
 
   function show(name) {
-    for (const id of ['connect', 'waiting', 'send']) $(id).hidden = id !== name;
+    for (const id of ['connect', 'waiting', 'ready']) $(id).hidden = id !== name;
   }
   const say = (text) => ($('error').textContent = text || '');
 
@@ -118,11 +121,10 @@
       const wait = open.get(m.id);
       open.delete(m.id);
       if (wait) m.ok ? wait.resolve(m.result) : wait.reject(new Error(m.error));
-    } else if (m.type === 'selection') void readSelection();
-    else if (m.type === 'uim-key') {
+    } else if (m.type === 'uim-key') {
       key = m.key;
-      show(key ? 'send' : 'connect');
-      if (key) void checkKey();
+      if (key) void work();
+      else show('connect');
     }
   };
 
@@ -149,16 +151,9 @@
 
   function forget() {
     key = null;
+    run++;
     main({ type: 'uim-save-key', key: null });
     show('connect');
-  }
-
-  async function checkKey() {
-    try {
-      await site('/api/plugin/me');
-    } catch (e) {
-      say(e.message);
-    }
   }
 
   // ---- connect
@@ -182,7 +177,7 @@
         if (answer.state === 'allowed') {
           key = answer.key;
           main({ type: 'uim-save-key', key });
-          show('send');
+          void work();
           return;
         }
       }
@@ -210,67 +205,60 @@
     }
   };
 
-  // ---- send
-  function paint() {
-    const box = $('picked');
-    box.textContent = '';
-    const good = frames.filter((f) => KINDS.includes(f.type) && /^\d+:\d+$/.test(f.id));
-    let problem = '';
-    if (!frames.length)
-      problem = 'Select a frame. For a screen with several states, select one frame for each state.';
-    else if (good.length < frames.length) problem = 'Select whole frames, not layers inside a component.';
-    else if (good.length > MAX_FRAMES) problem = `Select at most ${MAX_FRAMES} frames.`;
-    if (problem) {
-      const p = document.createElement('p');
-      p.textContent = problem;
-      box.append(p);
-    } else {
-      const list = document.createElement('ul');
-      for (const f of good) {
-        const li = document.createElement('li');
-        li.textContent = f.name;
-        list.append(li);
-      }
-      box.append(list);
-    }
-    $('send-button').disabled = sending || !!problem;
-    $('disconnect').hidden = sending;
-  }
+  $('site-button').onclick = () => main({ type: 'uim-open', url: `${SITE}/screens/new` });
 
-  async function readSelection() {
-    if (sending) return;
-    frames = await call('getSelection');
-    paint();
-  }
-
-  $('send-button').onclick = async () => {
+  // ---- read the links people paste on the website
+  async function work() {
+    const mine = ++run;
     say();
-    sending = true;
-    const chosen = frames;
-    paint();
-    try {
-      const where = await call('whoami');
-      const replies = [];
-      for (const [i, f] of chosen.entries()) {
-        $('busy').textContent = `Reading ${f.name} (${i + 1} of ${chosen.length})…`;
-        replies.push(await call('exportNode', { nodeId: f.id }));
+    show('ready');
+    while (mine === run) {
+      try {
+        const file = await openFile();
+        const { read } = await site('/api/plugin/next', { body: JSON.stringify(file) });
+        say();
+        if (read && mine === run) await readFrame(read, file);
+      } catch (e) {
+        say(e.message);
+        if (mine === run) await sleep(5000);
       }
-      $('busy').textContent = 'Sending…';
-      const text = JSON.stringify(pack({ file: { key: where.fileKey, name: where.file }, frames: replies }));
+    }
+  }
+
+  async function openFile() {
+    const { fileKey, file } = await call('whoami');
+    return { key: fileKey, name: file };
+  }
+
+  async function readFrame(read, file) {
+    let reading = true;
+    // The website shows that the plugin is still open.
+    void (async () => {
+      while (reading)
+        await site('/api/plugin/next', { body: JSON.stringify({ ...file, reading }) }).catch(() =>
+          sleep(5000),
+        );
+    })();
+    $('busy').textContent = 'Reading a frame…';
+    try {
+      let frame;
+      try {
+        frame = await call('exportNode', { nodeId: read.nodeId });
+      } catch (e) {
+        await site('/api/plugin/failed', { body: JSON.stringify({ id: read.id, error: e.message }) });
+        throw e;
+      }
+      const text = JSON.stringify(pack({ file, frames: [frame] }));
       const zipped = new Blob([text]).stream().pipeThrough(new CompressionStream('gzip'));
-      const { path } = await site('/api/plugin/designs', { body: await new Response(zipped).blob() });
-      $('busy').textContent = 'Sent. Go on in your browser.';
-      main({ type: 'uim-open', url: SITE + path });
+      await site(`/api/plugin/designs?read=${read.id}`, { body: await new Response(zipped).blob() });
+      $('busy').textContent = `Read: ${frame.screenName}. Go on in your browser.`;
     } catch (e) {
       $('busy').textContent = '';
-      say(e.message);
+      throw e;
     } finally {
-      sending = false;
-      void readSelection();
+      reading = false;
     }
-  };
+  }
 
-  paint();
-  void readSelection();
   main({ type: 'uim-start' });
 </script>

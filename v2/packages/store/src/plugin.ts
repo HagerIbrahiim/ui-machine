@@ -78,4 +78,5 @@ export async function hasPlugin(sql: Sql, userId: number): Promise<boolean> {
 /** Every plugin of this person must be connected again. */
 export async function disconnectPlugins(sql: Sql, userId: number): Promise<void> {
   await sql`DELETE FROM plugin_keys WHERE user_id = ${userId}`;
+  await sql`DELETE FROM plugin_files WHERE user_id = ${userId}`;
 }

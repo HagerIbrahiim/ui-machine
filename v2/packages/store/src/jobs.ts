@@ -12,7 +12,6 @@ export const CHANNEL = {
   cancel: 'uim_cancel',
   logs: 'uim_logs',
   claude: 'uim_claude',
-  figma: 'uim_figma',
 } as const;
 
 export interface JobRow {
@@ -20,8 +19,8 @@ export interface JobRow {
   projectId: number;
   /** Who asked on the website. null for a job from the command line. */
   userId: number | null;
-  /** The design sent from the Figma plugin. null: it is read from Figma by its link. */
-  designId: string | null;
+  /** Its frames, read by the requester's own Figma plugin. Empty for a job from the command line. */
+  readIds: string[];
   requester: string;
   lockKey: string;
   request: JobRequest;
@@ -39,7 +38,7 @@ export interface JobRow {
 }
 
 const COLUMNS = (sql: Sql) => sql`
-  id, project_id::int AS "projectId", user_id::int AS "userId", design_id AS "designId", requester, lock_key AS "lockKey", request, status, step, reason, result,
+  id, project_id::int AS "projectId", user_id::int AS "userId", read_ids AS "readIds", requester, lock_key AS "lockKey", request, status, step, reason, result,
   cost_estimate_usd::float AS "costEstimateUsd", attempt, worker, not_before AS "notBefore",
   created_at AS "createdAt", started_at AS "startedAt", finished_at AS "finishedAt"`;
 
@@ -66,20 +65,20 @@ export async function enqueue(
     provider: string;
     request: JobRequest;
     userId?: number;
-    designId?: string | null;
+    readIds?: string[];
   },
 ): Promise<void> {
   const r = job.request;
   await sql`
-    INSERT INTO jobs (id, project_id, requester, lock_key, request, status, user_id, design_id)
+    INSERT INTO jobs (id, project_id, requester, lock_key, request, status, user_id, read_ids)
     VALUES (${r.id}, ${job.projectId}, ${r.requester}, ${lockKeyFor(job.provider, r)}, ${sql.json(r as never)}, 'queued',
-            ${job.userId ?? null}, ${job.designId ?? null})`;
+            ${job.userId ?? null}, ${job.readIds ?? []}::uuid[])`;
   await sql.notify(CHANNEL.jobs, r.id);
 }
 
 /**
  * Takes the oldest ready job, or null. Ready means: queued, its time has come, the machine is not paused, no
- * job with the same lock key is running, and its person is not paused and has no other job running. Two workers
+ * job with the same lock key is running, its design is read, and its person is not paused and has no other job running. Two workers
  * never get the same job (SKIP LOCKED), and the unique indexes on running jobs settle the rare race between two
  * jobs of the same branch or person.
  */
@@ -94,6 +93,7 @@ export async function takeNext(sql: Sql, worker: string): Promise<JobRow | null>
           AND NOT EXISTS (SELECT 1 FROM machine_pause p WHERE p.until > now())
           AND NOT EXISTS (SELECT 1 FROM jobs r WHERE r.lock_key = j.lock_key AND r.status IN ('running', 'cancel_requested'))
           AND NOT EXISTS (SELECT 1 FROM jobs r WHERE r.user_id = j.user_id AND r.status IN ('running', 'cancel_requested'))
+          AND NOT EXISTS (SELECT 1 FROM design_reads d WHERE d.id = ANY (j.read_ids) AND d.state <> 'done')
           AND NOT EXISTS (SELECT 1 FROM claude_accounts a WHERE a.user_id = j.user_id AND a.paused_until > now())
         ORDER BY j.created_at
         FOR UPDATE SKIP LOCKED

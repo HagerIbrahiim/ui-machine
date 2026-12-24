@@ -81,7 +81,7 @@ Speed note: the POC was slow because of **polling** and the **Gradle build**, no
         └──────┬───────────────────────────┘      • build box  (adapter image + secrets)
                │ list frames / thumbnails / export
         ┌──────▼───────┐
-        │ Figma box    │  Figma desktop + Design Twin, one per person, only while needed
+        │ Figma plugin │  in each person's own Figma app; it reads the links they paste
         └──────────────┘
 ```
 
@@ -90,7 +90,7 @@ Speed note: the POC was slow because of **polling** and the **Gradle build**, no
 | Interface | Does | First implementation |
 |---|---|---|
 | `GitProvider` | login, list repos, list branches, clone URL with token, open PR, check admin rights | GitHub, Bitbucket |
-| `DesignSource` | list frames of a page, thumbnails, export frames | Design Twin in the Figma box |
+| `DesignSource` | list frames of a page, thumbnails, export frames | Design Twin in the person's Figma plugin; the machine's Figma box for command line jobs |
 | `Adapter` | detect stack, list modules, build, render + measure, coding rules for Claude, Docker image, secrets format | `android-compose` (+ a fake adapter for core tests) |
 | `SecretsBox` | save, use at build time, never read back | encrypted table in PostgreSQL (vault later) |
 | `ClaudeAuth` | how the agent box logs in to Claude | each person's own subscription, signed in on the Accounts page ([design](design-personal-claude.md)) |
@@ -113,7 +113,6 @@ Every adapter returns the **same measurement format** (Design Twin's `measured.j
 - Workers: configurable, start with **2**. Each job has its own folder and containers.
 - Gradle: one shared **read-only** dependency cache + a small writable cache per worker.
 - Per-branch lock: two jobs for the same target branch run one after the other.
-- One Figma box at a time (about 2.5 GB of memory each); `UIM_FIGMA_AT_ONCE` allows more. Other jobs wait in line.
 - **Low disk**: the queue pauses below a set free-space limit and shows why on the site.
 - **Claude usage limit**: only that person's jobs wait until the reset; jobs are not failed. One running job per person.
 - Job time limit: 90 minutes, then it stops with a clear reason.
@@ -230,7 +229,6 @@ Each phase: short plan → user OK → build with tests → really run it → co
 | Risk | Effect | What we do |
 |---|---|---|
 | Each person's Claude **subscription** used through our site | Anthropic's rules allow signing in to the unmodified Claude Code, but do not settle this exact case | Ask Anthropic before opening it to the team ([two questions](design-personal-claude.md)) |
-| Personal **Figma** logins are kept on the machine that runs the site | Its admin could reach them | Fine while each developer runs their own copy. On a shared server: decide again (a Figma plugin keeps the login out) |
 | **Design Twin** is third-party | License for a shared team service unknown; we depend on its updates | User to check the license; it sits behind `DesignSource`, so it can be replaced |
 | Design Twin cannot read the file key | Files matched by name | Two open files with the same name → stop with a clear message |
 | "Can view" access may not be enough for the plugin | Teams would need to give more access | Test first in phase 4 |

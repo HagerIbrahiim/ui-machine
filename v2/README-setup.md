@@ -11,7 +11,7 @@ It runs on your PC, with your own accounts.
 - [Git](https://git-scm.com/downloads)
 - A paid Claude subscription (Pro or higher)
 - **Write** access to your project on Bitbucket
-- A Figma account that can open the design file
+- A Figma account that can open the design file, and the [Figma desktop app](https://www.figma.com/downloads/) (free)
 
 ---
 
@@ -111,9 +111,8 @@ When the script says **All done**, the website opens.
 1. Open <http://localhost:3000> and press **Continue with Bitbucket**.
 2. Press **Accounts**, then **Connect** next to Claude. In the window that opens, press **Accept** and copy the code. Close it and press **Ctrl+V**.
    Your screens count in **your own** Claude usage. You do this again about once a month: the page tells you when.
-3. On the same page, press **Connect** next to Figma. In the window that opens, press **Log in with browser** and sign in
-   with the account that has your copy from step 5. If you see **Welcome to Firefox**, press **Continue**. If it asks to
-   open the Figma app, allow it. The window closes by itself.
+3. On the same page, press **Connect** next to Figma and follow the five steps there. Each one has a picture. You add a
+   small plugin to your own Figma, once.
 4. Press **Add project** and pick your repo.
 5. Open the project > **Build values** and add the private values your project needs to build. Your own copy of the
    project already has them, in the file `local.properties`. For **Mobil Care**, add these three:
@@ -132,12 +131,12 @@ When the script says **All done**, the website opens.
    | Field | Value |
    |---|---|
    | Base branch | The branch the pull request goes into |
-   | Frame link | In Figma: right-click the frame > **Copy link to selection**. Do it in **your copy** from step 5, not in the original file |
+   | Frame link | In Figma: right-click the frame > **Copy/Paste as** > **Copy link to selection**. Do it in **your copy** from step 5, not in the original file |
    | State name | `Default` |
    | Screen name | For example `Reward Screen` |
    | Module | For example `common` or `common:ui` |
 
-7. Press **Build**. At the end you get the pull request link.
+7. Open the UI Machine plugin in that Figma file (Figma menu > **Plugins > Development > UI Machine**) and keep it open. Press **Build**. At the end you get the pull request link.
 
 ---
 
@@ -168,8 +167,8 @@ If the setup stops, fix the problem and run it again. It keeps your answers.
 | You see | Do this |
 |---|---|
 | `Docker did not start` | Open Docker Desktop, wait for **Engine running**, run the setup again |
-| `Figma asks you to sign in again` | Website > **Accounts** > **Connect again** next to Figma, then **Run again** |
-| `Figma could not open this file with your account` | Use a file you can **edit**, or your own copy (step 5). Press **New screen** and paste links from that file |
+| `Open the plugin in this design's file` | Open the link's file in the Figma desktop app, then Figma menu > **Plugins > Development > UI Machine**. The page goes on by itself |
+| The plugin does not open in the file | Use a file you can **edit**, or your own copy (step 5), and paste links from that file |
 | `Component set for node has existing errors` | A component in the design is broken. In your copy, right-click it > **Detach instance**, then **Run again**. [More](../docs/figma-component-error.md) |
 | Bitbucket error or `401` | Website > **Accounts** > disconnect Bitbucket, then connect it again |
 | `You can read ... but not push to it` | Ask for write access to the repo |

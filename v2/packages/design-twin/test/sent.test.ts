@@ -39,7 +39,7 @@ describe('SentDesignSource', () => {
   afterEach(() => rm(repoDir, { recursive: true, force: true }));
 
   it('writes the chosen frames where a job looks for them', async () => {
-    const frames = await new SentDesignSource(async () => sent).exportFrames({ nodeIds: ['1:3'], repoDir });
+    const frames = await new SentDesignSource([async () => sent]).exportFrames({ nodeIds: ['1:3'], repoDir });
     expect(frames).toEqual([
       {
         nodeId: '1:3',
@@ -49,6 +49,17 @@ describe('SentDesignSource', () => {
     ]);
     const screen = JSON.parse(await readFile(join(repoDir, frames[0]!.screenFile), 'utf8'));
     expect(screen).toMatchObject({ screen: 'Empty', sourceFile: 'Loyalty', sourceFileKey: 'KEY' });
+  });
+
+  it('takes the frames of one screen from several designs', async () => {
+    const other = gzipSync(
+      JSON.stringify({ file: { key: 'KEY', name: 'Loyalty' }, frames: [frame('1:4', 'Error')] }),
+    );
+    const frames = await new SentDesignSource([async () => sent, async () => other]).exportFrames({
+      nodeIds: ['1:4', '1:2'],
+      repoDir,
+    });
+    expect(frames.map((f) => f.nodeId)).toEqual(['1:4', '1:2']);
   });
 
   it('sends each picture once, and the worker puts them all back', () => {
@@ -67,15 +78,15 @@ describe('SentDesignSource', () => {
     expect(packed.pictures).toEqual([big]);
     expect(JSON.stringify(packed).split(big)).toHaveLength(2);
     expect(packed.frames.map((f) => unpackFrame(f, packed.pictures))).toEqual(frames);
-    expect(() => unpackFrame(packed.frames[0]!, [])).toThrow(/Send it again/);
+    expect(() => unpackFrame(packed.frames[0]!, [])).toThrow(/Run again/);
   });
 
   it('stops with a clear reason when the design or a frame is gone', async () => {
     await expect(
-      new SentDesignSource(async () => null).exportFrames({ nodeIds: ['1:2'], repoDir }),
-    ).rejects.toThrow(/Send it from Figma again/);
+      new SentDesignSource([async () => null]).exportFrames({ nodeIds: ['1:2'], repoDir }),
+    ).rejects.toThrow(/Run again/);
     await expect(
-      new SentDesignSource(async () => sent).exportFrames({ nodeIds: ['9:9'], repoDir }),
+      new SentDesignSource([async () => sent]).exportFrames({ nodeIds: ['9:9'], repoDir }),
     ).rejects.toThrow(/frame 9:9/);
   });
 });

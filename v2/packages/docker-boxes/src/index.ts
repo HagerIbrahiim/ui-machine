@@ -21,7 +21,6 @@ import { removeLeftovers } from './leftovers.ts';
 
 export { parseAgentStream } from './agent-stream.ts';
 export { ClaudeLoginBoxes, ClaudeLoginFailed } from './claude-login.ts';
-export { FigmaBoxes, FigmaLoginFailed, FigmaSignedOut } from './figma-boxes.ts';
 
 export interface DockerSandboxOptions {
   docker?: Docker;

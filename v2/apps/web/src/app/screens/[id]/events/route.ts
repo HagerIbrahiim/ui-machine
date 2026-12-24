@@ -1,4 +1,4 @@
-import { CHANNEL, getJob, readLogs } from '@uim/store';
+import { CHANNEL, designWait, getJob, readLogs } from '@uim/store';
 import { FINISHED, jobForUser } from '@/lib/jobs';
 import { machine } from '@/lib/server';
 import { currentUser } from '@/lib/session';
@@ -43,7 +43,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
         while (!closed) {
           const job = await getJob(sql, id);
           if (!job) break;
-          const status = JSON.stringify(statusOf(job));
+          const status = JSON.stringify(statusOf(job, await designWait(sql, id)));
           if (status !== lastStatus) {
             send('status', JSON.parse(status));
             lastStatus = status;

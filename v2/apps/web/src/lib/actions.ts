@@ -6,26 +6,23 @@ import { LoginRefused, NotAllowed, SESSION_COOKIE, deleteSession, disconnect } f
 import type { JobRequest } from '@uim/core';
 import type { ProviderId } from '@uim/providers';
 import {
+  allRead,
   allowPlugin,
   cancelClaudeLogin,
-  cancelFigmaLogin,
   disconnectClaude,
-  designOf,
-  disconnectFigma,
   disconnectPlugins,
   enqueue,
+  hasPlugin,
   newJobId,
   requestCancel,
   sendClaudeCode,
   startClaudeLogin,
-  startFigmaLogin,
+  startReads,
 } from '@uim/store';
 import { requireClaude } from './claude';
-import { requireFigma } from './figma';
 import { readClaudeCode } from './claude-code';
 import { FINISHED, OPEN_JOBS_PER_USER, jobForUser, openJobs } from './jobs';
-import { checkNewScreen } from './new-screen';
-import { frameLink } from './frame-names';
+import { checkNewScreen, figmaFileKey } from './new-screen';
 import { machine } from './server';
 import { requireUser } from './session';
 
@@ -86,28 +83,6 @@ export async function disconnectOwnClaude() {
   back(
     '/accounts',
     ok ? undefined : 'A screen is being built with this Claude. Wait for it to end, or cancel it.',
-  );
-}
-
-/** Starts a sign-in to the person's own Figma. The worker opens it; the Accounts page shows its screen. */
-export async function connectFigma() {
-  const user = await requireUser();
-  await startFigmaLogin(machine().sql, user.id);
-  back('/accounts');
-}
-
-export async function cancelFigma() {
-  const user = await requireUser();
-  await cancelFigmaLogin(machine().sql, user.id);
-  back('/accounts');
-}
-
-export async function disconnectOwnFigma() {
-  const user = await requireUser();
-  const ok = await disconnectFigma(machine().sql, user.id);
-  back(
-    '/accounts',
-    ok ? undefined : 'A screen is being built with this Figma. Wait for it to end, or cancel it.',
   );
 }
 
@@ -187,15 +162,7 @@ export async function createScreen(_prev: NewScreenState, formData: FormData): P
     // Asked from GitHub/Bitbucket now, not from the cache: only people who can push to the repo may queue a job.
     const project = await m.access.requireWriter(user.id, v.projectId);
     await requireClaude(user.id);
-    // A design sent from the plugin is all a job needs; a link is read with the person's own Figma.
-    const designId = String(formData.get('design') ?? '') || null;
-    if (designId) {
-      const design = await designOf(m.sql, user.id, designId);
-      if (!design) return { error: 'This design is no longer kept. Send it from Figma again.' };
-      const sent = new Set(design.frames.map((f) => f.nodeId));
-      if (!v.frames.every((f) => sent.has(f.nodeId))) return { error: 'Send these frames from Figma again.' };
-      v.figmaUrl = frameLink(design.fileKey, v.frames[0]!.nodeId);
-    } else await requireFigma(user.id);
+    await requirePlugin(user.id);
     if (!(await m.access.branchExists(user.id, project.id, v.base)))
       return { error: `Branch "${v.base}" is not on ${project.repo}. Pick one from the list.` };
     if ((await openJobs(user.id)) >= OPEN_JOBS_PER_USER) return { error: TOO_MANY };
@@ -215,13 +182,27 @@ export async function createScreen(_prev: NewScreenState, formData: FormData): P
       provider: project.provider,
       request,
       userId: user.id,
-      designId,
+      readIds: await readsFor(user.id, request),
     });
     id = request.id;
   } catch (e) {
     return { error: refusal(e) };
   }
   redirect(`/screens/${id}`);
+}
+
+/** The design is read with the person's own Figma, so the plugin must be connected before a job is queued. */
+async function requirePlugin(userId: number): Promise<void> {
+  if (!(await hasPlugin(machine().sql, userId)))
+    throw new NotAllowed('Connect Figma on the Accounts page first.');
+}
+
+/** Asks the person's plugin for the request's frames. */
+async function readsFor(userId: number, r: JobRequest): Promise<string[]> {
+  const fileKey = figmaFileKey(r.figmaUrl);
+  if (!fileKey) throw new NotAllowed('This is not a link to a Figma design file.');
+  const nodeIds = r.frames.map((f) => f.nodeId);
+  return startReads(machine().sql, userId, fileKey, nodeIds);
 }
 
 const TOO_MANY = `You already have ${OPEN_JOBS_PER_USER} screens waiting or running. Wait for one to end.`;
@@ -259,7 +240,8 @@ export async function runAgain(id: string): Promise<void> {
     if (!FINISHED.includes(job.status)) throw new NotAllowed('This screen is still waiting or running.');
     await machine().access.requireWriter(user.id, project.id);
     await requireClaude(user.id);
-    if (!job.designId) await requireFigma(user.id);
+    const read = await allRead(machine().sql, job.readIds);
+    if (!read) await requirePlugin(user.id);
     if ((await openJobs(user.id)) >= OPEN_JOBS_PER_USER) throw new NotAllowed(TOO_MANY);
     const request: JobRequest = { ...job.request, id: newJobId(), requester: user.name };
     await enqueue(machine().sql, {
@@ -267,7 +249,8 @@ export async function runAgain(id: string): Promise<void> {
       provider: project.provider,
       request,
       userId: user.id,
-      designId: job.designId,
+      // The same design, without opening Figma again.
+      readIds: read ? job.readIds : await readsFor(user.id, request),
     });
     newId = request.id;
   } catch (e) {

@@ -5,7 +5,6 @@ export * from './secrets.ts';
 export * from './jobs.ts';
 export * from './logs.ts';
 export * from './claude.ts';
-export * from './figma.ts';
 export * from './plugin.ts';
-export * from './designs.ts';
+export * from './reads.ts';
 export * from './env.ts';

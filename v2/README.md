@@ -18,7 +18,8 @@ project values, and stored logs. Still used from a command line; the website is 
 | `packages/adapter-fake` | A tiny adapter for core tests. Proves the core needs no Android |
 | `packages/build-server` | The build box's only door: build, draw, measure. Masks every answer |
 | `packages/docker-boxes` | Starts the two containers of a job (build box, agent box) on a private network |
-| `packages/design-twin` | Gets frames from the Figma box |
+| `packages/design-twin` | Writes the frames a job needs: from the plugin, or from the machine's Figma box |
+| `packages/figma-plugin` | The plugin people add to their own Figma. It reads the links they paste |
 | `packages/git-local` | Until phase 3: a bare repo on disk; PRs are written as Markdown files |
 | `packages/store` | PostgreSQL: projects, encrypted values (AES-256-GCM, write-only), jobs = the queue, logs |
 | `apps/worker` | Takes jobs from the queue, N at a time: heartbeats, cancel, time limit, usage-limit pause, restart |
@@ -28,7 +29,7 @@ project values, and stored logs. Still used from a command line; the website is 
 ## One job
 
 ```
-worker ── clone ──► Figma box (export frames) ──► build box: first build
+worker ── clone ──► write the design's frames ───► build box: first build
                                                   │
         agent box (Claude, no secrets) ── render ─┘  up to 8 tries
                                                   │
@@ -41,8 +42,8 @@ worker ◄─ final check without Claude ─────────────
 - Claude runs on the **requester's own** subscription. They sign in once on the Accounts page; Claude Code itself
   keeps the login in a Docker volume of that person (`uim-claude-<random id>`), mounted only into their own jobs.
   One running job per person. A usage limit pauses only that person. Design: [`../docs/design-personal-claude.md`](../docs/design-personal-claude.md).
-- The design is read with the **requester's own** Figma. The worker starts a Figma box for it with that person's login
-  (volume `uim-figma-p-<random id>`), one at a time, and removes it after. Design: [`../docs/design-personal-figma.md`](../docs/design-personal-figma.md).
+- The design is read with the **requester's own** Figma. They paste a frame's link, and the plugin in
+  their Figma app reads it before the job starts. No Figma login is kept here. Design: [`../docs/design-personal-figma.md`](../docs/design-personal-figma.md).
 - Command line jobs use the machine's own Figma box: `docker compose --profile figma up -d figma`, with `FIGMA_FILE_URL`
   in `.env`. Its screen is <http://localhost:6080/vnc.html> (password `figma`, or `FIGMA_SCREEN_PASSWORD`).
 - `claude-token` in `UIM_HOME` (from `claude setup-token`) is only for command line jobs, and may be empty.

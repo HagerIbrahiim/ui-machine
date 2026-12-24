@@ -1,6 +1,6 @@
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
-import { readLogs } from '@uim/store';
+import { designWait, readLogs } from '@uim/store';
 import { cancelScreen, runAgain } from '@/lib/actions';
 import { FINISHED, jobForUser } from '@/lib/jobs';
 import { machine } from '@/lib/server';
@@ -27,7 +27,8 @@ export default async function ScreenJob({
   const view = await jobForUser(user.id, id);
   if (!view) notFound();
   const { job, project, canCancel } = view;
-  const lines = await readLogs(machine().sql, id);
+  const { sql } = machine();
+  const [lines, wait] = await Promise.all([readLogs(sql, id), designWait(sql, id)]);
   const r = job.request;
   const finished = FINISHED.includes(job.status);
   return (
@@ -36,7 +37,7 @@ export default async function ScreenJob({
       <ErrorNote error={error} />
       <Progress
         jobId={job.id}
-        initialStatus={statusOf(job)}
+        initialStatus={statusOf(job, wait)}
         initialLines={lines.map((l) => ({ ...l, at: l.at.toISOString() }))}
         cancelAction={canCancel && !finished ? cancelScreen.bind(null, job.id) : null}
         runAgainAction={finished && project.permission !== 'read' ? runAgain.bind(null, job.id) : null}

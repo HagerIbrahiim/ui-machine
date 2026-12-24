@@ -27,7 +27,7 @@ export function unpackFrame<F extends { assets?: Asset[] }>(frame: F, pictures: 
   let size = 0;
   const get = (n: number): string => {
     const base64 = pictures[n];
-    if (base64 === undefined) throw new StopError('the design from Figma is not complete. Send it again.');
+    if (base64 === undefined) throw new StopError('the design from Figma is not complete. Press Run again.');
     size += base64.length;
     if (size > MAX_FRAME) throw new StopError('the pictures of this frame are too big.');
     return base64;
@@ -43,26 +43,30 @@ export function unpackFrame<F extends { assets?: Asset[] }>(frame: F, pictures: 
 }
 
 /**
- * Design source for a design the person sent from the Figma plugin. It is written with Design Twin's own writer,
+ * Design source for designs the requester's own Figma plugin read. It is written with Design Twin's own writer,
  * so the files are the same as when its command line reads the frame.
  */
 export class SentDesignSource implements DesignSource {
-  constructor(private readonly load: () => Promise<Buffer | null>) {}
+  /** One loader per design, so only one is in memory at a time. */
+  constructor(private readonly designs: Array<() => Promise<Buffer | null>>) {}
 
   async exportFrames(req: { nodeIds: string[]; repoDir: string }): Promise<ExportedFrame[]> {
-    const data = await this.load();
-    if (!data) throw new StopError('the design sent from Figma is no longer kept. Send it from Figma again.');
-    const sent = JSON.parse((await promisify(gunzip)(data)).toString('utf8')) as Sent;
     const out = join(req.repoDir, 'design', 'export');
-    for (const id of req.nodeIds) {
-      const frame = sent.frames.find((f) => f.nodeId === id);
-      if (!frame) throw new StopError(`frame ${id} is not in the design sent from Figma.`);
-      writeAny(out, {
-        ...unpackFrame(frame, sent.pictures ?? []),
-        sourceFile: sent.file.name,
-        sourceFileKey: sent.file.key,
-      });
+    const missing = new Set(req.nodeIds);
+    for (const load of this.designs) {
+      const data = await load();
+      if (!data) throw new StopError('the design is no longer kept. Press Run again.');
+      const sent = JSON.parse((await promisify(gunzip)(data)).toString('utf8')) as Sent;
+      for (const frame of sent.frames) {
+        if (!missing.delete(frame.nodeId)) continue;
+        writeAny(out, {
+          ...unpackFrame(frame, sent.pictures ?? []),
+          sourceFile: sent.file.name,
+          sourceFileKey: sent.file.key,
+        });
+      }
     }
+    if (missing.size) throw new StopError(`frame ${[...missing].join(', ')} was not read from Figma.`);
     return Promise.all(req.nodeIds.map((id) => locateFrame(req.repoDir, id)));
   }
 }

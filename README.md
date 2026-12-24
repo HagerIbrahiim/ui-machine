@@ -17,8 +17,9 @@ It runs on your own PC, with your own Claude, Bitbucket and Figma accounts. Plan
 ## Use it
 
 1. Open <http://localhost:3000>.
-2. Press **New screen**, paste the link of the Figma screen, and press **Build**.
-3. Watch the steps. At the end you get a picture of Figma next to the built screen, and the pull request link.
+2. The first time, connect Claude and Figma under **Accounts**. Each step is shown there.
+3. Open the UI Machine plugin in Figma. Press **New screen**, paste the link of the Figma screen, and press **Build**.
+4. Watch the steps. At the end you get a picture of Figma next to the built screen, and the pull request link.
 
 ## More
 

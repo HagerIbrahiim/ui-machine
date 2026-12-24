@@ -9,9 +9,9 @@
 name: uim
 services:
   # The machine's own Figma, only for jobs from the command line: docker compose --profile figma up -d figma
-  # Website jobs use each person's own Figma; the worker starts those boxes from the same image.
+  # Website jobs use the plugin in each person's own Figma.
   figma:
-    profiles: [figma, images]
+    profiles: [figma]
     build: { context: .., dockerfile: v2/images/figma/Dockerfile }
     image: uim-figma
     shm_size: 1g
@@ -69,10 +69,6 @@ services:
       # Each person's own Claude login, one volume per person.
       UIM_CLAUDE_VOLUME_PREFIX: ${UIM_NAME:-uim}-claude-
       UIM_GRADLE_RO_CACHE: '${GRADLE_CACHE:-}'
-      # Each person's own Figma login, one volume per person. A box runs only while it is needed.
-      UIM_FIGMA_VOLUME_PREFIX: ${UIM_NAME:-uim}-figma-p-
-      # Figma apps reading designs at once. Each needs about 2.5 GB of memory.
-      UIM_FIGMA_AT_ONCE: '${UIM_FIGMA_AT_ONCE:-1}'
       # The machine's own Figma box, for jobs from the command line.
       UIM_FIGMA_BOX_URL: http://figma:7080
       UIM_SELF_CONTAINER: ${UIM_NAME:-uim}-worker

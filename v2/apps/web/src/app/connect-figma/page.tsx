@@ -1,3 +1,4 @@
+import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import { isUuid, pluginRequest } from '@uim/store';
 import { allowFigmaPlugin } from '@/lib/actions';
@@ -7,7 +8,7 @@ import { Card, button } from '@/lib/ui';
 
 export const dynamic = 'force-dynamic';
 
-/** Opened by the Figma plugin: the person allows it to send designs to their account. */
+/** Opened by the Figma plugin: the person allows it to read the links they paste. */
 export default async function ConnectFigma({
   searchParams,
 }: {
@@ -18,10 +19,14 @@ export default async function ConnectFigma({
   if (!user) redirect(isUuid(id) ? `/connect-figma/login?id=${id}` : '/login');
   if (done)
     return (
-      <Card title="Figma is connected">
-        <p className="text-sm text-slate-600">
-          Go back to Figma: select a frame and press <b>Send</b>. You can close this tab.
+      <Card title="✓ Figma is connected">
+        <p className="mb-4 text-sm text-slate-600">
+          You do not do this again. Keep the plugin&rsquo;s window open in Figma, and paste the link of a
+          frame.
         </p>
+        <Link href="/screens/new" className={button}>
+          Paste a frame link
+        </Link>
       </Card>
     );
   const request = await pluginRequest(machine().sql, id ?? '');
@@ -36,8 +41,8 @@ export default async function ConnectFigma({
   return (
     <Card title="Connect Figma?">
       <p className="text-sm text-slate-600">
-        The plugin in your Figma may then send designs to your account, {user.name}. It never sees your Figma
-        password, and nobody else can use it.
+        The plugin in your Figma may then read the frames whose links you paste here, {user.name}. It never
+        sees your Figma password, and nobody else can use it.
       </p>
       <p className="mt-4 text-sm text-slate-600">Allow it only if Figma shows the same number:</p>
       <p className="my-2 font-mono text-3xl font-semibold tracking-widest">{request.code}</p>

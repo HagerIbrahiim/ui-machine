@@ -1,36 +1,39 @@
+import Link from 'next/link';
+import { hasPlugin } from '@uim/store';
+import { machine } from '@/lib/server';
 import { requireUser } from '@/lib/session';
+import { Shot } from '@/lib/shot';
 import { Card, button } from '@/lib/ui';
+import { ConnectSteps } from './steps';
+
+export const dynamic = 'force-dynamic';
 
 export default async function FigmaPlugin() {
-  await requireUser();
+  const user = await requireUser();
+  if (!(await hasPlugin(machine().sql, user.id))) return <ConnectSteps />;
   return (
-    <Card title="Connect your Figma">
-      <p className="mb-4 text-sm text-slate-600">
-        A small plugin in your own Figma sends your designs here. You set it up once. It is free, and it works
-        in every file you can edit.
-      </p>
-      <ol className="list-decimal space-y-3 pl-5 text-sm">
+    <Card title="✓ Figma is connected">
+      <p className="text-sm">You do not connect again. For each screen:</p>
+      <ol className="mt-2 list-decimal space-y-1 pl-5 text-sm">
         <li>
-          <a href="/figma-plugin/download" className={button}>
-            Download the plugin
-          </a>
-          <p className="mt-2 text-slate-600">Then unzip it: right-click the file → Extract All.</p>
+          Open the design&rsquo;s file in the Figma desktop app, and open the plugin from the menu below. Keep
+          its window open.
         </li>
         <li>
-          Open any design file in the <b>Figma desktop app</b> (a browser cannot add plugins).
+          Click the frame and press <b>Ctrl+L</b>. That copies its link.
         </li>
-        <li>
-          Open the Figma menu → <b>Plugins → Development → Import plugin from manifest…</b> and pick{' '}
-          <span className="font-mono">manifest.json</span> in the unzipped folder.
-        </li>
-        <li>
-          Open <b>Plugins → Development → UI Machine</b> and press <b>Connect</b>. Your browser opens here:
-          press <b>Allow</b>.
-        </li>
+        <li>Paste the link on the New screen page, and press Build.</li>
       </ol>
-      <p className="mt-4 text-sm text-slate-600">
-        After that, for each screen: select its frame, open the plugin, press <b>Send</b>. Keep the unzipped
-        folder: Figma reads the plugin from it.
+      <Link href="/screens/new" className={`${button} mt-4 inline-block`}>
+        Paste a frame link
+      </Link>
+      <Shot name="run" alt="Figma menu, Plugins, Development, UI Machine" />
+      <p className="mt-4 text-xs text-slate-500">
+        On another computer?{' '}
+        <a href="/figma-plugin/download" className="text-blue-700 hover:underline">
+          Download the plugin
+        </a>{' '}
+        there, add it to Figma, and press Connect in it.
       </p>
     </Card>
   );

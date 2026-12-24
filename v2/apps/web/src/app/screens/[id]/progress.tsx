@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
+import { Shot } from '@/lib/shot';
 import { button } from '@/lib/ui';
 import type { JobStatusView } from './status';
 
@@ -62,6 +63,7 @@ export function Progress({
   const [showLogs, setShowLogs] = useState(BAD.includes(initialStatus.status));
   const logBox = useRef<HTMLPreElement>(null);
   const finished = FINISHED.includes(status.status);
+  const { design } = status;
 
   useEffect(() => {
     if (FINISHED.includes(initialStatus.status)) return;
@@ -112,8 +114,12 @@ export function Progress({
         <div className="flex items-start justify-between gap-4">
           <div>
             <p className={`text-lg font-semibold ${colour[status.status] ?? ''}`}>
-              {said[status.status] ?? status.status}
-              {status.position ? ` (place ${status.position})` : ''}
+              {design
+                ? design.fileOpen
+                  ? 'Reading the design from Figma'
+                  : 'Waiting for your Figma'
+                : (said[status.status] ?? status.status)}
+              {!design && status.position ? ` (place ${status.position})` : ''}
             </p>
             {status.status === 'running' && status.step && (
               <p className="mt-1 text-sm text-slate-700">{status.step}</p>
@@ -164,7 +170,14 @@ export function Progress({
             })}
           </ol>
         )}
-        {steps.length === 0 && status.status === 'queued' && (
+        {design && !design.fileOpen && <OpenPlugin otherFile={design.otherFile} />}
+        {design?.fileOpen && (
+          <p className="mt-3 text-sm text-slate-500">
+            Keep the plugin open in Figma until this is done. The first screen of a big file can take 3
+            minutes.
+          </p>
+        )}
+        {steps.length === 0 && !design && status.status === 'queued' && (
           <p className="mt-3 text-sm text-slate-500">
             It starts when a worker is free. This page updates by itself.
           </p>
@@ -205,5 +218,26 @@ export function Progress({
         )}
       </section>
     </>
+  );
+}
+
+/** The plugin is not open in the design's file. The job goes on by itself once it is. */
+function OpenPlugin({ otherFile }: { otherFile: string | null }) {
+  return (
+    <div role="status" className="mt-3 rounded-md border border-amber-200 bg-amber-50 p-3 text-sm">
+      <p className="font-medium">Open the plugin in this design&rsquo;s file</p>
+      {otherFile && (
+        <p className="mt-1">It is open in &ldquo;{otherFile}&rdquo;, but the link is from another file.</p>
+      )}
+      <ol className="mt-1 list-decimal pl-5">
+        <li>Open the file in the Figma desktop app.</li>
+        <li>
+          Open the plugin from the menu below, and keep its window open. <b>Ctrl+Alt+P</b> also works, if you
+          used it since Figma started.
+        </li>
+      </ol>
+      <p className="mt-1 text-slate-600">This page goes on by itself.</p>
+      <Shot name="run" alt="Figma menu, Plugins, Development, UI Machine" />
+    </div>
   );
 }
