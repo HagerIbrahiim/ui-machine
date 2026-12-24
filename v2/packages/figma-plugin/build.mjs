@@ -20,8 +20,15 @@ const code = theirs
   .replace(/\b(node|n)\.exportAsync\(/g, 'uimExport($1, ')
   // Both are very slow on big pictures, and Figma stands still meanwhile.
   .replace('function toBase64(bytes) {', '$& return figma.base64Encode(bytes);')
-  .replace('function contentHash(a) {', '$& a = uimShort(a);');
-const expected = [/uimExport\(/, /figma\.base64Encode/, /uimShort\(/];
+  .replace('function contentHash(a) {', '$& a = uimShort(a);')
+  // Links that designers attach to a frame: nothing here uses them, and Figma never answers while it is covered.
+  .replace('async function devResources(node) {', '$& return undefined;');
+const expected = [
+  /uimExport\(/,
+  /figma\.base64Encode/,
+  /uimShort\(/,
+  /devResources\(node\) \{ return undefined;/,
+];
 if (/\.exportAsync\(/.test(code) || !expected.every((e) => e.test(code)))
   throw new Error("Design Twin's exports have changed");
 await writeFile(join(dist, 'code.js'), `${exports}\n${code}\n${ours}`);
