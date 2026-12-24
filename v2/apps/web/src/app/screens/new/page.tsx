@@ -3,7 +3,7 @@ import type { CSSProperties } from 'react';
 import { machine } from '@/lib/server';
 import { requireUser } from '@/lib/session';
 import { setupSteps } from '@/lib/setup';
-import { ProviderTag, button } from '@/lib/ui';
+import { ProviderNotes, ProviderTag, button, hasProblems } from '@/lib/ui';
 import { Arrow } from '@/components/icons';
 import { SetupBar } from '@/components/journey';
 import { Pip } from '@/components/pip';
@@ -14,10 +14,18 @@ export const dynamic = 'force-dynamic';
 export default async function NewScreen({ searchParams }: { searchParams: Promise<{ project?: string }> }) {
   const user = await requireUser();
   const m = machine();
-  const projects = await m.access.myProjects(user.id);
+  const { projects, ...problems } = await m.access.myProjects(user.id);
   const asked = Number((await searchParams).project);
   const project = projects.find((p) => p.id === asked) ?? (projects.length === 1 ? projects[0] : undefined);
 
+  if (projects.length === 0 && hasProblems(problems)) {
+    return (
+      <>
+        <h1 className="display mb-6 text-4xl">New screen</h1>
+        <ProviderNotes {...problems} />
+      </>
+    );
+  }
   // Something is missing: say only what comes first. The bar above shows the rest.
   const missing = (await setupSteps(user.id)).find((s) => !s.done && s.id !== 'screen');
   if (missing) {
@@ -41,6 +49,7 @@ export default async function NewScreen({ searchParams }: { searchParams: Promis
       <>
         <SetupBar userId={user.id} here="screen" />
         <h1 className="display mb-3 text-4xl">New screen</h1>
+        <ProviderNotes {...problems} />
         <p className="mb-8 text-lg text-mist">Which app is it for?</p>
         <ul className="stagger grid gap-4 sm:grid-cols-2">
           {projects.map((p, i) => (

@@ -44,10 +44,7 @@ export default async function ProjectPage({
       <Card
         title="Build values"
         action={
-          <Link
-            href={`/projects/${id}/secrets`}
-            className="text-sm link"
-          >
+          <Link href={`/projects/${id}/secrets`} className="text-sm link">
             {project.permission === 'admin' ? 'Manage' : 'View names'}
           </Link>
         }

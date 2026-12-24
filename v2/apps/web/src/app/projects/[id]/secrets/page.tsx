@@ -90,8 +90,8 @@ export default async function Secrets({
               autoComplete="off"
             />
             <label className="flex items-center gap-2 text-sm text-mist">
-              <input type="checkbox" className="h-4 w-4 accent-spark" name="notSecret" /> Not secret (for example a username): used, and shown
-              in logs
+              <input type="checkbox" className="h-4 w-4 accent-spark" name="notSecret" /> Not secret (for
+              example a username): used, and shown in logs
             </label>
             <div>
               <button className={button}>Save</button>

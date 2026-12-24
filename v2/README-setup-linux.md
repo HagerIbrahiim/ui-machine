@@ -177,7 +177,7 @@ If the setup stops, fix the problem and run it again. It keeps your answers.
 | `Open the plugin in this design's file` | Open the link's file in the Figma desktop app, then Figma menu > **Plugins > Development > UI Machine**. The page goes on by itself |
 | The plugin does not open in the file | Use a file you can **edit**, or your own copy (step 5), and paste links from that file |
 | `Component set for node has existing errors` | A component in the design is broken. In your copy, right-click it > **Detach instance**, then **Run again**. [More](../docs/figma-component-error.md) |
-| Bitbucket error or `401` | Website > **Accounts** > disconnect Bitbucket, then connect it again |
+| Bitbucket error or `401` | Website > **Accounts** > **Connect again** next to Bitbucket |
 | `You can read ... but not push to it` | Ask for write access to the repo |
 | `low disk` | Free some space on the disk |
 | `the project does not build before any change` | Open the job's logs. `Could not resolve com.trianglz...` means a build value is missing or wrong: check step 7, point 5, then press **Run again** |

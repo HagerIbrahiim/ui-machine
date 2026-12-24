@@ -209,7 +209,11 @@ export function NewScreenForm({ projectId, branches }: { projectId: number; bran
         <Preview
           screen={screenName.trim()}
           base={base.trim()}
-          states={rows.map((r, i) => ({ name: r.state.trim(), ok: !!read[i], isDefault: r.key === defaultKey }))}
+          states={rows.map((r, i) => ({
+            name: r.state.trim(),
+            ok: !!read[i],
+            isDefault: r.key === defaultKey,
+          }))}
           checks={checks}
           mood={pending ? 'work' : ready ? 'happy' : 'awake'}
         />

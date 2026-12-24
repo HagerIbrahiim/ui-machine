@@ -3,7 +3,20 @@
 import { useEffect, useRef } from 'react';
 import { burst, drawShape, type Shape } from './fx';
 
-const SHAPES: Shape[] = ['dot', 'heart', 'plus', 'ring', 'star', 'dot', 'tile', 'braces', 'dot', 'star', 'tag', 'ring'];
+const SHAPES: Shape[] = [
+  'dot',
+  'heart',
+  'plus',
+  'ring',
+  'star',
+  'dot',
+  'tile',
+  'braces',
+  'dot',
+  'star',
+  'tag',
+  'ring',
+];
 
 /**
  * What lies behind every page: a soft blush, and small things that drift over it and step aside for the pointer.

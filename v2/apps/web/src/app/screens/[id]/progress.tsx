@@ -189,7 +189,10 @@ export function Progress({
               const current = live && i === steps.length - 1;
               const warn = /^(FAILED|STOPPED|CANCELLED|WARNING)/.test(s.line);
               return (
-                <li key={s.seq} className={`flex items-baseline gap-3 ${warn ? 'text-figma' : current ? '' : 'text-mist'}`}>
+                <li
+                  key={s.seq}
+                  className={`flex items-baseline gap-3 ${warn ? 'text-figma' : current ? '' : 'text-mist'}`}
+                >
                   <span className="shrink-0 font-mono text-xs text-haze">{time(s.at)}</span>
                   <span
                     className={`h-2 w-2 shrink-0 rounded-full ${

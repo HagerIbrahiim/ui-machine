@@ -17,7 +17,7 @@ export interface SetupStep {
 /** The way from a new account to the first screen. The order is only advice, except for the last step. */
 export async function setupSteps(userId: number): Promise<SetupStep[]> {
   const { sql, access } = machine();
-  const [claude, figma, projects, [row]] = await Promise.all([
+  const [claude, figma, { projects }, [row]] = await Promise.all([
     hasClaude(userId),
     hasPlugin(sql, userId),
     access.myProjects(userId),

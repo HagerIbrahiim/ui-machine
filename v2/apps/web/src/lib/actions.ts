@@ -4,7 +4,7 @@ import { cookies } from 'next/headers';
 import { redirect } from 'next/navigation';
 import { LoginRefused, NotAllowed, SESSION_COOKIE, deleteSession, disconnect } from '@uim/auth';
 import type { JobRequest } from '@uim/core';
-import type { ProviderId } from '@uim/providers';
+import { ProviderAuthError, ProviderUnavailableError, type ProviderId } from '@uim/providers';
 import {
   allRead,
   allowPlugin,
@@ -29,6 +29,7 @@ import { requireUser } from './session';
 /** Known refusals go back to the page as a message; anything else is a real error. */
 function refusal(e: unknown): string {
   if (e instanceof NotAllowed || e instanceof LoginRefused) return e.message;
+  if (e instanceof ProviderAuthError || e instanceof ProviderUnavailableError) return e.message;
   if (e instanceof Error && /not a valid name|is empty|not a repo name/.test(e.message)) return e.message;
   throw e;
 }

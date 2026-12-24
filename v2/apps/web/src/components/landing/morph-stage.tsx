@@ -38,7 +38,11 @@ export function MorphStage({ children }: { children: ReactNode }) {
       <div ref={host} aria-hidden className="pointer-events-none absolute inset-0" />
       <div className="relative mx-auto grid min-h-[calc(100svh-1px)] max-w-[1240px] grid-cols-1 items-center gap-4 px-6 pt-16 pb-10 md:grid-cols-[1.12fr_1fr] md:pt-10">
         <div className="page order-2 text-center md:order-1 md:text-left">{children}</div>
-        <div ref={slot} aria-hidden className="order-1 flex h-[42svh] items-center justify-center md:order-2 md:h-[min(78svh,740px)]">
+        <div
+          ref={slot}
+          aria-hidden
+          className="order-1 flex h-[42svh] items-center justify-center md:order-2 md:h-[min(78svh,740px)]"
+        >
           {plain && <Pip mood="happy" className="w-48" />}
         </div>
       </div>

@@ -30,9 +30,16 @@ export function Journey({ name, steps }: { name: string; steps: SetupStep[] }) {
           return (
             <li key={s.id} style={{ '--i': i } as CSSProperties} className="relative pb-4 pl-16 last:pb-0">
               {i < steps.length - 1 && (
-                <span className={`absolute top-8 bottom-[-1.75rem] left-[21px] w-0.5 ${s.done ? 'bg-built' : 'bg-line-strong'}`} />
+                <span
+                  className={`absolute top-8 bottom-[-1.75rem] left-[21px] w-0.5 ${s.done ? 'bg-built' : 'bg-line-strong'}`}
+                />
               )}
-              <Dot step={s} n={i + 1} now={now} className={`absolute left-0 h-11 w-11 ${now ? 'top-6' : 'top-2'}`} />
+              <Dot
+                step={s}
+                n={i + 1}
+                now={now}
+                className={`absolute left-0 h-11 w-11 ${now ? 'top-6' : 'top-2'}`}
+              />
               {now ? (
                 <div data-glow className="panel border-spark/45! p-7">
                   <h2 className="text-2xl font-bold tracking-tight">{s.title}</h2>
@@ -43,7 +50,9 @@ export function Journey({ name, steps }: { name: string; steps: SetupStep[] }) {
                 </div>
               ) : (
                 <div className="flex min-h-15 items-center justify-between gap-4 rounded-2xl px-5">
-                  <span className={`text-lg font-semibold ${s.done ? 'text-mist' : 'text-haze'}`}>{s.title}</span>
+                  <span className={`text-lg font-semibold ${s.done ? 'text-mist' : 'text-haze'}`}>
+                    {s.title}
+                  </span>
                   {s.done && <span className="text-sm font-medium text-built">Done</span>}
                   {!s.done && s.id !== 'screen' && (
                     <Link href={s.href} className="link text-sm">
@@ -60,7 +69,17 @@ export function Journey({ name, steps }: { name: string; steps: SetupStep[] }) {
   );
 }
 
-function Dot({ step, n, now, className = '' }: { step: SetupStep; n: number; now: boolean; className?: string }) {
+function Dot({
+  step,
+  n,
+  now,
+  className = '',
+}: {
+  step: SetupStep;
+  n: number;
+  now: boolean;
+  className?: string;
+}) {
   return (
     <span
       className={`flex items-center justify-center rounded-full text-sm font-bold ${className} ${
@@ -71,7 +90,9 @@ function Dot({ step, n, now, className = '' }: { step: SetupStep; n: number; now
             : 'border border-line-strong bg-ink-900 text-haze'
       }`}
     >
-      {now && <span className="absolute inset-0 animate-[ping-soft_2.2s_ease-out_infinite] rounded-full bg-spark/45" />}
+      {now && (
+        <span className="absolute inset-0 animate-[ping-soft_2.2s_ease-out_infinite] rounded-full bg-spark/45" />
+      )}
       <span className="relative">{step.done ? <Check className="h-4 w-4" /> : n}</span>
     </span>
   );

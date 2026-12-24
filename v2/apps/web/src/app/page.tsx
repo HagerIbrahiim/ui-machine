@@ -5,7 +5,7 @@ import { requireUser } from '@/lib/session';
 import { myScreens, type ScreenRow } from '@/lib/data';
 import { setupSteps } from '@/lib/setup';
 import { STAGES, stageOf } from '@/lib/stages';
-import { ProviderTag, button, quietButton } from '@/lib/ui';
+import { ProviderNotes, ProviderTag, button, hasProblems, quietButton } from '@/lib/ui';
 import { Plus } from '@/components/icons';
 import { Journey } from '@/components/journey';
 import { Thumb } from '@/components/thumb';
@@ -32,12 +32,19 @@ const day = (d: Date) =>
 export default async function Home() {
   const user = await requireUser();
   const m = machine();
-  const [projects, screens, steps] = await Promise.all([
+  const [{ projects, ...problems }, screens, steps] = await Promise.all([
     m.access.myProjects(user.id),
     myScreens(m.sql, user.id),
     setupSteps(user.id),
   ]);
-  if (screens.length === 0) return <Journey name={user.name} steps={steps} />;
+  if (screens.length === 0) {
+    return (
+      <>
+        <ProviderNotes {...problems} />
+        <Journey name={user.name} steps={steps} />
+      </>
+    );
+  }
 
   const open = screens.filter((s) => OPEN.includes(s.status));
   const over = screens.filter((s) => !OPEN.includes(s.status));
@@ -45,10 +52,15 @@ export default async function Home() {
   const missing = steps.find((s) => !s.done);
   return (
     <>
+      <ProviderNotes {...problems} />
       <section className="mb-12 flex items-center justify-between gap-8">
         <div>
           <h1 className="display text-[clamp(2.1rem,4vw,3.3rem)]">
-            {open.length > 0 ? open.length === 1 ? 'Your screen is on its way' : 'Your screens are on their way' : 'What do we build next?'}
+            {open.length > 0
+              ? open.length === 1
+                ? 'Your screen is on its way'
+                : 'Your screens are on their way'
+              : 'What do we build next?'}
           </h1>
           <p className="mt-4 max-w-lg text-lg text-mist">
             {open.length > 0
@@ -57,7 +69,8 @@ export default async function Home() {
           </p>
           {missing ? (
             <p className="note note-warn mt-6 flex flex-wrap items-center gap-4">
-              Before the next screen: {missing.title.toLowerCase().replace('claude', 'Claude').replace('figma', 'Figma')}.
+              Before the next screen:{' '}
+              {missing.title.toLowerCase().replace('claude', 'Claude').replace('figma', 'Figma')}.
               <Link href={missing.href} className={button}>
                 {missing.action}
               </Link>
@@ -119,7 +132,9 @@ export default async function Home() {
           </Link>
         </div>
         {projects.length === 0 ? (
-          <p className="text-mist">No projects yet. Add one of your repos to start.</p>
+          !hasProblems(problems) && (
+            <p className="text-mist">No projects yet. Add one of your repos to start.</p>
+          )
         ) : (
           <ul className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
             {projects.map((p) => (
@@ -147,7 +162,9 @@ export default async function Home() {
 function Badge({ status }: { status: string }) {
   const s = STATUS[status] ?? { said: status, style: 'bg-ink-700 text-fog' };
   return (
-    <span className={`absolute top-3 right-3 rounded-full px-2.5 py-1 text-xs font-bold ${s.style}`}>{s.said}</span>
+    <span className={`absolute top-3 right-3 rounded-full px-2.5 py-1 text-xs font-bold ${s.style}`}>
+      {s.said}
+    </span>
   );
 }
 
@@ -183,7 +200,9 @@ function OpenScreen({ screen: s, i }: { screen: ScreenRow; i: number }) {
           ))}
         </div>
         <p className="mt-3 text-sm text-mist">
-          {running ? `${STAGES[stage]} (step ${stage + 1} of ${STAGES.length})` : 'Open it to see what it waits for'}
+          {running
+            ? `${STAGES[stage]} (step ${stage + 1} of ${STAGES.length})`
+            : 'Open it to see what it waits for'}
         </p>
       </Link>
     </li>

@@ -20,7 +20,12 @@ export function drawShape(g: CanvasRenderingContext2D, shape: Shape, r: number) 
       return g.stroke();
     case 'star':
       g.moveTo(0, -r);
-      for (const [cx, cy, x, y] of [[1, -1, 1, 0], [1, 1, 0, 1], [-1, 1, -1, 0], [-1, -1, 0, -1]] as const)
+      for (const [cx, cy, x, y] of [
+        [1, -1, 1, 0],
+        [1, 1, 0, 1],
+        [-1, 1, -1, 0],
+        [-1, -1, 0, -1],
+      ] as const)
         g.quadraticCurveTo(cx * r * 0.16, cy * r * 0.16, x * r, y * r);
       return g.fill();
     case 'heart':
@@ -40,7 +45,10 @@ export function drawShape(g: CanvasRenderingContext2D, shape: Shape, r: number) 
 }
 
 /** A small celebration, on a canvas of its own that goes away with it. */
-export function burst(at: { x: number; y: number }, { n = 16, speed = 260 }: { n?: number; speed?: number } = {}) {
+export function burst(
+  at: { x: number; y: number },
+  { n = 16, speed = 260 }: { n?: number; speed?: number } = {},
+) {
   if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
   const canvas = document.createElement('canvas');
   const dpr = Math.min(2, devicePixelRatio);

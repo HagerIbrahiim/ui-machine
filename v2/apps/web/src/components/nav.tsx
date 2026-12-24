@@ -16,7 +16,7 @@ const PLACES = [
 export function NavLinks() {
   const path = usePathname();
   return (
-    <nav className="flex rounded-full border border-line bg-ink-950/50 p-1 text-sm font-medium">
+    <nav className="order-last flex w-full rounded-full sm:order-none sm:w-auto border border-line bg-ink-950/50 p-1 text-sm font-medium">
       {PLACES.map((l) => {
         const here = l.here(path);
         return (
@@ -24,7 +24,7 @@ export function NavLinks() {
             key={l.href}
             href={l.href}
             aria-current={here ? 'page' : undefined}
-            className={`rounded-full px-3 py-1.5 whitespace-nowrap transition-colors duration-300 sm:px-4 ${
+            className={`flex-1 rounded-full px-3 py-1.5 text-center whitespace-nowrap transition-colors duration-300 sm:px-4 ${
               here ? 'bg-ink-700 text-fog' : 'text-mist hover:text-fog'
             }`}
           >

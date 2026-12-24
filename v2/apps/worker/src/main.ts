@@ -16,7 +16,7 @@ import { DesignTwinSource } from '@uim/design-twin';
 import { ClaudeLoginBoxes, DockerSandbox } from '@uim/docker-boxes';
 import { LocalGitProvider } from '@uim/git-local';
 import { FileClaudeAuth } from '@uim/cli/local';
-import { ProviderAuthError, repoGit, type ProviderId } from '@uim/providers';
+import { ProviderAuthError, ProviderUnavailableError, repoGit, type ProviderId } from '@uim/providers';
 import {
   KeyRing,
   SecretStore,
@@ -188,6 +188,8 @@ async function gitFor(
       throw new StopError(
         `${label} refused the saved login. Connect ${label} again on the Accounts page, then run again.`,
       );
+    if (e instanceof ProviderUnavailableError)
+      throw new StopError(`${label} is not answering. Run again in a few minutes.`);
     throw e;
   }
   if (!token) throw new StopError(`connect ${label} on the Accounts page, then run again.`);

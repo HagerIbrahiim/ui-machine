@@ -45,9 +45,7 @@ export function Result({ jobId, result }: { jobId: string; result: JobResult }) 
                   No picture: this state was not drawn.
                 </p>
               )}
-              {s.verdict !== 'pass' && s.headline && (
-                <p className="mt-2 text-xs text-mist">{s.headline}</p>
-              )}
+              {s.verdict !== 'pass' && s.headline && <p className="mt-2 text-xs text-mist">{s.headline}</p>}
             </figure>
           ))}
         </div>

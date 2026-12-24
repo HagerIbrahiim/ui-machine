@@ -23,8 +23,8 @@ export function Landing({ signIn, error }: { signIn: SignIn[] | null; error?: st
         )}
         <h1 className="display text-[clamp(2.7rem,6vw,5.2rem)]">Your design becomes code</h1>
         <p className="mx-auto mt-4 max-w-[27rem] leading-relaxed md:mt-6 md:text-lg text-mist md:mx-0">
-          Paste a Figma link. The machine writes the screen in your app&rsquo;s own style, checks it against the
-          design, and opens the pull request.
+          Paste a Figma link. The machine writes the screen in your app&rsquo;s own style, checks it against
+          the design, and opens the pull request.
         </p>
         <Enter signIn={signIn} error={error} />
       </MorphStage>
@@ -60,7 +60,9 @@ export function Landing({ signIn, error }: { signIn: SignIn[] | null; error?: st
 
       <section className="reveal mx-auto flex max-w-[1240px] flex-col items-center px-6 pt-20 pb-28 text-center">
         <Pip mood="happy" className="w-32" />
-        <h2 className="display mt-8 max-w-3xl text-[clamp(2.2rem,4.6vw,4rem)]">Your next screen is one link away</h2>
+        <h2 className="display mt-8 max-w-3xl text-[clamp(2.2rem,4.6vw,4rem)]">
+          Your next screen is one link away
+        </h2>
         <Enter signIn={signIn} centred />
       </section>
     </div>

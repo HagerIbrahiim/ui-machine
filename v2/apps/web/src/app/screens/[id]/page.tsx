@@ -44,11 +44,11 @@ export default async function ScreenJob({
       />
       {job.result && <Result jobId={job.id} result={job.result} />}
       <Card title="Request">
-        <dl className="grid grid-cols-[8rem_1fr] gap-y-2 text-sm">
+        <dl className="grid grid-cols-[5.5rem_minmax(0,1fr)] sm:grid-cols-[8rem_minmax(0,1fr)] gap-y-2 text-sm">
           <dt className="text-haze">Job</dt>
           <dd className="font-mono text-xs">{job.id}</dd>
           <dt className="text-haze">Project</dt>
-          <dd className="flex items-center gap-2">
+          <dd className="flex flex-wrap items-center gap-2">
             {project.repo} <ProviderTag provider={project.provider} />
           </dd>
           <dt className="text-haze">Base branch</dt>

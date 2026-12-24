@@ -27,7 +27,15 @@ function picture(w: number, h: number, draw: (g: Pen) => void): Picture {
   return { canvas, w, h };
 }
 
-const box = (g: Pen, x: number, y: number, w: number, h: number, r: number, fill: string | CanvasGradient) => {
+const box = (
+  g: Pen,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  r: number,
+  fill: string | CanvasGradient,
+) => {
   g.beginPath();
   g.roundRect(x, y, w, h, r);
   g.fillStyle = fill;
@@ -49,15 +57,46 @@ function phone(sans: string) {
     };
     box(g, 0, 0, W, H, 46, '#dcc9ca');
     box(g, 1.5, 1.5, W - 3, H - 3, 44.5, '#ffffff');
-    box(g, 9, 9, W - 18, H - 18, 37, slope(g, [0, 0, W, H], [[0, '#fffefd'], [1, '#faf3f1']]));
+    box(
+      g,
+      9,
+      9,
+      W - 18,
+      H - 18,
+      37,
+      slope(
+        g,
+        [0, 0, W, H],
+        [
+          [0, '#fffefd'],
+          [1, '#faf3f1'],
+        ],
+      ),
+    );
     text('9:41', 34, 40, 640, 12, INK);
     box(g, W / 2 - 36, 20, 72, 22, 11, INK);
     box(g, W - 56, 30, 22, 11, 3, INK);
     text('Rewards', 28, 100, 640, 29, INK);
     box(g, W - 62, 76, 32, 32, 16, '#ecd5d6');
-    box(g, 24, 126, W - 48, 176, 26, slope(g, [28, 125, W - 28, 305], [
-      [0, '#5e1428'], [0.32, '#9b3049'], [0.5, '#e2a9b1'], [0.66, '#8f2740'], [1, '#4d1020'],
-    ]));
+    box(
+      g,
+      24,
+      126,
+      W - 48,
+      176,
+      26,
+      slope(
+        g,
+        [28, 125, W - 28, 305],
+        [
+          [0, '#5e1428'],
+          [0.32, '#9b3049'],
+          [0.5, '#e2a9b1'],
+          [0.66, '#8f2740'],
+          [1, '#4d1020'],
+        ],
+      ),
+    );
     text('Gold member', 44, 158, 600, 12, '#fdeff0');
     text('2,450', 42, 262, 560, 50, '#ffffff');
     text('points to spend', 44, 284, 550, 12, '#fbe6e8');
@@ -65,10 +104,28 @@ function phone(sans: string) {
     text('70%', W - 54, 338, 620, 13, INK);
     box(g, 24, 350, W - 48, 7, 4, '#eadfdd');
     box(g, 24, 350, (W - 48) * 0.7, 7, 4, WINE);
-    [['Free coffee', '300', 384], ['Two tickets', '900', 454]].forEach(([name, points, top], i) => {
+    [
+      ['Free coffee', '300', 384],
+      ['Two tickets', '900', 454],
+    ].forEach(([name, points, top], i) => {
       const y = top as number;
       box(g, 24, y, W - 48, 60, 18, '#f5ebe9');
-      box(g, 34, y + 10, 40, 40, 13, slope(g, [34, y, 74, y + 50], [[0, '#d99aa4'], [1, '#a84a5f']]));
+      box(
+        g,
+        34,
+        y + 10,
+        40,
+        40,
+        13,
+        slope(
+          g,
+          [34, y, 74, y + 50],
+          [
+            [0, '#d99aa4'],
+            [1, '#a84a5f'],
+          ],
+        ),
+      );
       g.save();
       g.translate(54, y + 30);
       g.strokeStyle = '#fff';
@@ -101,16 +158,43 @@ function phone(sans: string) {
 function code(mono: string) {
   const quiet = '#8f7a7d';
   const lines: Array<Array<[string, string]>> = [
-    [[quiet, 'screen '], [WINE, 'Rewards']],
-    [[INK, '  Header'], [quiet, '("Rewards")']],
-    [[INK, '  MemberCard'], [quiet, '(']],
-    [[quiet, '    level  = '], [WINE, 'member.level']],
-    [[quiet, '    points = '], [WINE, 'member.points']],
+    [
+      [quiet, 'screen '],
+      [WINE, 'Rewards'],
+    ],
+    [
+      [INK, '  Header'],
+      [quiet, '("Rewards")'],
+    ],
+    [
+      [INK, '  MemberCard'],
+      [quiet, '('],
+    ],
+    [
+      [quiet, '    level  = '],
+      [WINE, 'member.level'],
+    ],
+    [
+      [quiet, '    points = '],
+      [WINE, 'member.points'],
+    ],
     [[quiet, '  )']],
-    [[INK, '  Progress'], [quiet, '(member.next)']],
-    [[INK, '  RewardRow'], [quiet, '(rewards[0])']],
-    [[INK, '  RewardRow'], [quiet, '(rewards[1])']],
-    [[INK, '  Button'], [quiet, '("Redeem points")']],
+    [
+      [INK, '  Progress'],
+      [quiet, '(member.next)'],
+    ],
+    [
+      [INK, '  RewardRow'],
+      [quiet, '(rewards[0])'],
+    ],
+    [
+      [INK, '  RewardRow'],
+      [quiet, '(rewards[1])'],
+    ],
+    [
+      [INK, '  Button'],
+      [quiet, '("Redeem points")'],
+    ],
   ];
   return picture(400, 560, (g) => {
     g.font = `600 21px ${mono}`;
@@ -188,7 +272,10 @@ function points({ canvas, w, h }: Picture) {
 
 function program(gl: WebGLRenderingContext, vertex: string, fragment: string) {
   const p = gl.createProgram()!;
-  for (const [kind, source] of [[gl.VERTEX_SHADER, vertex], [gl.FRAGMENT_SHADER, fragment]] as const) {
+  for (const [kind, source] of [
+    [gl.VERTEX_SHADER, vertex],
+    [gl.FRAGMENT_SHADER, fragment],
+  ] as const) {
     const s = gl.createShader(kind)!;
     gl.shaderSource(s, source);
     gl.compileShader(s);
@@ -254,8 +341,22 @@ export async function runMorph(canvas: HTMLCanvasElement, slot: HTMLElement, sta
   }
   const random = buffer(new Float32Array(N * 4).map(() => Math.random()));
   const corners = buffer(new Float32Array([0, 0, 1, 0, 0, 1, 1, 1]));
-  const app = { at: buffer(from.at.subarray(0, N * 2)), colour: buffer(from.colour.subarray(0, N * 4)), image: texture(screen), w: W, h: H, solid: 1 };
-  const written = { at: buffer(at), colour: buffer(colour), image: texture(text), w: text.w, h: text.h, solid: 0 };
+  const app = {
+    at: buffer(from.at.subarray(0, N * 2)),
+    colour: buffer(from.colour.subarray(0, N * 4)),
+    image: texture(screen),
+    w: W,
+    h: H,
+    solid: 1,
+  };
+  const written = {
+    at: buffer(at),
+    colour: buffer(colour),
+    image: texture(text),
+    w: text.w,
+    h: text.h,
+    solid: 0,
+  };
   const shade = { image: texture(shadow()), w: W + 240, h: H + 240 };
   const scenes = [app, written];
   gl.enable(gl.BLEND);
@@ -288,7 +389,10 @@ export async function runMorph(canvas: HTMLCanvasElement, slot: HTMLElement, sta
     const zoom = Math.min(1.12, place.height / (H + 20), place.width / 330);
     const cx = place.left - area.left + place.width / 2;
     const cy = place.top - area.top + place.height / 2;
-    const turn = [-0.26 + Math.sin(clock * 0.5) * 0.07 + mouse.x * 0.35, 0.06 + Math.cos(clock * 0.4) * 0.03 - mouse.y * 0.2];
+    const turn = [
+      -0.26 + Math.sin(clock * 0.5) * 0.07 + mouse.x * 0.35,
+      0.06 + Math.cos(clock * 0.4) * 0.03 - mouse.y * 0.2,
+    ];
 
     const use = (p: typeof grain) => {
       gl.useProgram(p.p);

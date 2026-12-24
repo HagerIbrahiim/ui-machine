@@ -39,7 +39,10 @@ const STEPS: Array<{ title: string; text: string; picture: ReactNode }> = [
           ['.ui-machine/', false],
           ['  rules', true],
         ].map(([name, used], i) => (
-          <li key={i} className={`flex items-center justify-between rounded-md px-3 whitespace-pre ${used ? 'text-fog' : 'text-haze'}`}>
+          <li
+            key={i}
+            className={`flex items-center justify-between rounded-md px-3 whitespace-pre ${used ? 'text-fog' : 'text-haze'}`}
+          >
             {name}
             {used && <Star className="h-3.5 w-3.5 text-spark" />}
           </li>
@@ -71,7 +74,9 @@ const STEPS: Array<{ title: string; text: string; picture: ReactNode }> = [
       <div className="flex items-center gap-7">
         {(['Figma', 'App'] as const).map((n) => (
           <div key={n} className="text-center">
-            <div className={`h-52 w-32 rounded-2xl bg-[#fff8f6] p-3 ring-2 ${n === 'Figma' ? 'ring-[#d99aa4]' : 'ring-built'}`}>
+            <div
+              className={`h-52 w-32 rounded-2xl bg-[#fff8f6] p-3 ring-2 ${n === 'Figma' ? 'ring-[#d99aa4]' : 'ring-built'}`}
+            >
               <div className="h-4 w-16 rounded bg-[#2a1419]" />
               <div className="mt-3 h-20 rounded-xl bg-[#8f2740]" />
               <div className="mt-3 h-2 rounded bg-[#2a1419]/20" />
@@ -80,7 +85,10 @@ const STEPS: Array<{ title: string; text: string; picture: ReactNode }> = [
             <p className={`mt-3 text-xs font-semibold ${n === 'Figma' ? 'text-spark' : 'text-built'}`}>{n}</p>
           </div>
         ))}
-        <span className="absolute flex h-14 w-14 items-center justify-center rounded-full bg-spark text-white shadow-[0_0_50px_rgb(138_33_57/0.35)]" style={{ left: 'calc(50% - 28px)', top: 'calc(50% - 42px)' }}>
+        <span
+          className="absolute flex h-14 w-14 items-center justify-center rounded-full bg-spark text-white shadow-[0_0_50px_rgb(138_33_57/0.35)]"
+          style={{ left: 'calc(50% - 28px)', top: 'calc(50% - 42px)' }}
+        >
           <Check className="h-7 w-7" />
         </span>
       </div>
@@ -128,7 +136,9 @@ export function Story() {
 
   return (
     <section className="mx-auto max-w-[1240px] px-6 pt-24">
-      <h2 className="display reveal max-w-2xl text-[clamp(2rem,3.6vw,3.2rem)]">What happens when you press Build</h2>
+      <h2 className="display reveal max-w-2xl text-[clamp(2rem,3.6vw,3.2rem)]">
+        What happens when you press Build
+      </h2>
       <div className="mt-6 grid gap-10 lg:grid-cols-[1fr_1.25fr]">
         <ol ref={list} className="relative min-w-0">
           <span className="absolute top-0 bottom-0 left-[19px] hidden w-px bg-line-strong lg:block" />
@@ -146,9 +156,7 @@ export function Story() {
             >
               <span
                 className={`absolute left-0 hidden h-10 w-10 items-center justify-center rounded-full border text-sm font-bold transition-all duration-500 ease-spring lg:flex ${
-                  i <= at
-                    ? 'border-spark bg-spark text-white'
-                    : 'border-line-strong bg-ink-900 text-haze'
+                  i <= at ? 'border-spark bg-spark text-white' : 'border-line-strong bg-ink-900 text-haze'
                 } ${i === at ? 'scale-125' : ''}`}
               >
                 {i + 1}

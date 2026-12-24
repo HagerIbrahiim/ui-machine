@@ -61,7 +61,14 @@ export const FigmaMark = ({ className = 'h-5 w-5' }: P) => (
   </svg>
 );
 export const ClaudeMark = ({ className = 'h-5 w-5' }: P) => (
-  <svg viewBox="0 0 24 24" className={className} stroke="#ff9a72" strokeWidth="2.3" strokeLinecap="round" aria-hidden>
+  <svg
+    viewBox="0 0 24 24"
+    className={className}
+    stroke="#ff9a72"
+    strokeWidth="2.3"
+    strokeLinecap="round"
+    aria-hidden
+  >
     <path d="M12 3v18M3 12h18M5.6 5.6l12.8 12.8M18.4 5.6L5.6 18.4" />
   </svg>
 );

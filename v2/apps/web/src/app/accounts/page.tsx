@@ -4,7 +4,7 @@ import { disconnectAccount } from '@/lib/actions';
 import { claudeView } from '@/lib/claude';
 import { machine } from '@/lib/server';
 import { requireUser } from '@/lib/session';
-import { ErrorNote, quietButton } from '@/lib/ui';
+import { ErrorNote, connectUrl, quietButton } from '@/lib/ui';
 import { ProviderMark } from '@/components/icons';
 import { SetupBar } from '@/components/journey';
 import { ClaudeRow } from './claude-row';
@@ -57,6 +57,9 @@ export default async function Accounts({ searchParams }: { searchParams: Promise
                           Install on an organisation
                         </a>
                       )}
+                      <a href={connectUrl(p.id)} className="link">
+                        Connect again
+                      </a>
                       {linked.length > 1 && (
                         <form action={disconnectAccount}>
                           <input type="hidden" name="provider" value={p.id} />
@@ -65,7 +68,7 @@ export default async function Accounts({ searchParams }: { searchParams: Promise
                       )}
                     </>
                   ) : (
-                    <a href={`/auth/${p.id}/start?intent=link`} className={quietButton}>
+                    <a href={connectUrl(p.id)} className={quietButton}>
                       Connect
                     </a>
                   )
