@@ -83,24 +83,48 @@ const STEPS: Array<{ title: string; body: ReactNode }> = [
   },
 ];
 
-/** One step at a time, each with a picture. The page sees by itself when Figma is connected. */
-export function ConnectSteps() {
+/**
+ * One step at a time, each with a picture. The page sees by itself when Figma is connected: then every step is
+ * done, and `children` says what comes next.
+ */
+export function ConnectSteps({
+  connected,
+  allowed,
+  children,
+}: {
+  connected: boolean;
+  /** The person just pressed Allow. The plugin hears it a few seconds later. */
+  allowed: boolean;
+  children: ReactNode;
+}) {
   const router = useRouter();
-  const [at, setAt] = useState(0);
-  const step = STEPS[at]!;
+  const [picked, setPicked] = useState<number | null>(null);
+  const at = picked ?? (connected || allowed ? STEPS.length : 0);
+  const step = STEPS[at];
 
   useEffect(() => {
-    const t = setInterval(async () => {
+    if (connected) return;
+    const check = async () => {
       const res = await fetch('/figma-plugin/status').catch(() => null);
-      if (res?.ok && ((await res.json()) as { connected: boolean }).connected) router.refresh();
-    }, 2000);
-    return () => clearInterval(t);
-  }, [router]);
+      if (!res?.ok || !((await res.json()) as { connected: boolean }).connected) return;
+      setPicked(null);
+      router.refresh();
+    };
+    const t = setInterval(check, 2000);
+    // A browser slows the timer of a tab in the background, so coming back to it checks at once.
+    document.addEventListener('visibilitychange', check);
+    return () => {
+      clearInterval(t);
+      document.removeEventListener('visibilitychange', check);
+    };
+  }, [connected, router]);
 
   return (
-    <Card title="Connect your Figma">
+    <Card title={connected ? '✓ Figma is connected' : 'Connect your Figma'}>
       <p className="mb-4 text-sm text-slate-600">
-        About 3 minutes, once only. It is free. After that you only paste links.
+        {connected
+          ? 'All steps are done. You do not do them again.'
+          : 'About 3 minutes, once only. It is free. After that you only paste links.'}
       </p>
       <div className="flex flex-col gap-6 sm:flex-row">
         <ol className="shrink-0 space-y-1 text-sm sm:w-60">
@@ -108,7 +132,7 @@ export function ConnectSteps() {
             <li key={s.title}>
               <button
                 type="button"
-                onClick={() => setAt(i)}
+                onClick={() => setPicked(i)}
                 aria-current={i === at ? 'step' : undefined}
                 className={`flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left ${
                   i === at ? 'bg-slate-100 font-medium' : 'text-slate-600 hover:bg-slate-50'
@@ -116,10 +140,14 @@ export function ConnectSteps() {
               >
                 <span
                   className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-xs ${
-                    i < at ? 'bg-green-600 text-white' : i === at ? 'bg-slate-900 text-white' : 'bg-slate-200'
+                    connected || i < at
+                      ? 'bg-green-600 text-white'
+                      : i === at
+                        ? 'bg-slate-900 text-white'
+                        : 'bg-slate-200'
                   }`}
                 >
-                  {i < at ? '✓' : i + 1}
+                  {connected || i < at ? '✓' : i + 1}
                 </span>
                 {s.title}
               </button>
@@ -127,30 +155,40 @@ export function ConnectSteps() {
           ))}
         </ol>
         <div className="min-w-0 flex-1 text-sm">
-          <h3 className="mb-2 text-base font-semibold">
-            {at + 1}. {step.title}
-          </h3>
-          {step.body}
-          <div className="mt-5 flex items-center gap-4">
-            {at < STEPS.length - 1 ? (
-              <button type="button" onClick={() => setAt(at + 1)} className={button}>
-                Done, next step
-              </button>
-            ) : (
-              <p role="status" className="text-slate-600">
-                Waiting for Figma… This page changes by itself when you are connected.
-              </p>
-            )}
-            {at > 0 && (
-              <button
-                type="button"
-                onClick={() => setAt(at - 1)}
-                className="text-slate-500 hover:text-slate-900"
-              >
-                Back
-              </button>
-            )}
-          </div>
+          {step ? (
+            <>
+              <h3 className="mb-2 text-base font-semibold">
+                {at + 1}. {step.title}
+              </h3>
+              {step.body}
+              {!connected && (
+                <div className="mt-5 flex items-center gap-4">
+                  {at < STEPS.length - 1 ? (
+                    <button type="button" onClick={() => setPicked(at + 1)} className={button}>
+                      Done, next step
+                    </button>
+                  ) : (
+                    <p role="status" className="text-slate-600">
+                      Waiting for Figma… This page changes by itself when you are connected.
+                    </p>
+                  )}
+                  {at > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => setPicked(at - 1)}
+                      className="text-slate-500 hover:text-slate-900"
+                    >
+                      Back
+                    </button>
+                  )}
+                </div>
+              )}
+            </>
+          ) : connected ? (
+            children
+          ) : (
+            <p role="status">Allowed. Waiting for Figma… Keep the plugin&rsquo;s window open.</p>
+          )}
         </div>
       </div>
     </Card>

@@ -90,7 +90,7 @@ export async function disconnectOwnClaude() {
 export async function allowFigmaPlugin(id: string) {
   const user = await requireUser();
   const ok = await allowPlugin(machine().sql, id, user.id);
-  redirect(ok ? '/connect-figma?done=1' : '/connect-figma');
+  redirect(ok ? '/figma-plugin?allowed=1' : '/connect-figma');
 }
 
 export async function disconnectFigmaPlugin() {

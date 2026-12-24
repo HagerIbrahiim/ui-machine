@@ -2,39 +2,31 @@ import Link from 'next/link';
 import { hasPlugin } from '@uim/store';
 import { machine } from '@/lib/server';
 import { requireUser } from '@/lib/session';
-import { Shot } from '@/lib/shot';
-import { Card, button } from '@/lib/ui';
+import { button } from '@/lib/ui';
 import { ConnectSteps } from './steps';
 
 export const dynamic = 'force-dynamic';
 
-export default async function FigmaPlugin() {
+export default async function FigmaPlugin({ searchParams }: { searchParams: Promise<{ allowed?: string }> }) {
   const user = await requireUser();
-  if (!(await hasPlugin(machine().sql, user.id))) return <ConnectSteps />;
+  const { allowed } = await searchParams;
+  const connected = await hasPlugin(machine().sql, user.id);
   return (
-    <Card title="✓ Figma is connected">
-      <p className="text-sm">You do not connect again. For each screen:</p>
-      <ol className="mt-2 list-decimal space-y-1 pl-5 text-sm">
+    <ConnectSteps connected={connected} allowed={allowed === '1'}>
+      <h3 className="mb-2 text-base font-semibold">Now, for each screen</h3>
+      <ol className="list-decimal space-y-1 pl-5">
         <li>
-          Open the design&rsquo;s file in the Figma desktop app, and open the plugin from the menu below. Keep
-          its window open.
+          Keep the plugin&rsquo;s window open in the design&rsquo;s file. If you closed it, open it again:
+          step 4 shows how.
         </li>
         <li>
-          Click the frame and press <b>Ctrl+L</b>. That copies its link.
+          Click the frame in Figma and press <b>Ctrl+L</b>. That copies its link.
         </li>
         <li>Paste the link on the New screen page, and press Build.</li>
       </ol>
       <Link href="/screens/new" className={`${button} mt-4 inline-block`}>
-        Paste a frame link
+        New screen
       </Link>
-      <Shot name="run" alt="Figma menu, Plugins, Development, UI Machine" />
-      <p className="mt-4 text-xs text-slate-500">
-        On another computer?{' '}
-        <a href="/figma-plugin/download" className="text-blue-700 hover:underline">
-          Download the plugin
-        </a>{' '}
-        there, add it to Figma, and press Connect in it.
-      </p>
-    </Card>
+    </ConnectSteps>
   );
 }

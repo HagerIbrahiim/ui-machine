@@ -1,4 +1,3 @@
-import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import { isUuid, pluginRequest } from '@uim/store';
 import { allowFigmaPlugin } from '@/lib/actions';
@@ -9,26 +8,10 @@ import { Card, button } from '@/lib/ui';
 export const dynamic = 'force-dynamic';
 
 /** Opened by the Figma plugin: the person allows it to read the links they paste. */
-export default async function ConnectFigma({
-  searchParams,
-}: {
-  searchParams: Promise<{ id?: string; done?: string }>;
-}) {
-  const { id, done } = await searchParams;
+export default async function ConnectFigma({ searchParams }: { searchParams: Promise<{ id?: string }> }) {
+  const { id } = await searchParams;
   const user = await currentUser();
   if (!user) redirect(isUuid(id) ? `/connect-figma/login?id=${id}` : '/login');
-  if (done)
-    return (
-      <Card title="✓ Figma is connected">
-        <p className="mb-4 text-sm text-slate-600">
-          You do not do this again. Keep the plugin&rsquo;s window open in Figma, and paste the link of a
-          frame.
-        </p>
-        <Link href="/screens/new" className={button}>
-          Paste a frame link
-        </Link>
-      </Card>
-    );
   const request = await pluginRequest(machine().sql, id ?? '');
   if (!request || request.allowed)
     return (
