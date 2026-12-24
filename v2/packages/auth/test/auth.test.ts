@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { FakeProvider, ProviderAuthError } from '@uim/providers';
+import { FakeProvider, ProviderAuthError, ProviderUnavailableError } from '@uim/providers';
 import { KeyRing } from '@uim/store';
 import {
   Access,
@@ -112,6 +112,25 @@ describe.skipIf(!hasDb)('auth', async () => {
       await expect(providerToken(sql, keys, me.userId, bitbucket)).rejects.toThrow(ProviderAuthError);
     });
 
+    it('keeps the saved login when the provider does not answer the refresh', async () => {
+      const { bitbucket } = setup();
+      const me = await person(bitbucket).login();
+      await sql`UPDATE accounts SET access_expires_at = now() WHERE user_id = ${me.userId}`;
+      bitbucket.down = true;
+      await expect(providerToken(sql, keys, me.userId, bitbucket)).rejects.toThrow(ProviderUnavailableError);
+      bitbucket.down = false;
+      expect(await bitbucket.user((await providerToken(sql, keys, me.userId, bitbucket))!)).toBeTruthy();
+    });
+
+    it('renews the only connected account by connecting it again', async () => {
+      const { bitbucket } = setup();
+      const account = person(bitbucket);
+      const me = await account.login();
+      bitbucket.tokens.clear(); // revoked at Bitbucket
+      await account.login(me.userId);
+      expect(await bitbucket.user((await providerToken(sql, keys, me.userId, bitbucket))!)).toBeTruthy();
+    });
+
     it('gives a job a token that lasts its whole run', async () => {
       const { bitbucket } = setup();
       const me = await person(bitbucket).login();
@@ -159,12 +178,60 @@ describe.skipIf(!hasDb)('auth', async () => {
       const mate = await person(bitbucket, { 'company/shared': 'read' }).login();
       const stranger = await person(bitbucket, {}).login();
       const id = await access.addProject(lead.userId, 'bitbucket', 'company/shared');
-      expect((await access.myProjects(mate.userId)).map((p) => p.id)).toContain(id);
-      expect((await access.myProjects(stranger.userId)).map((p) => p.id)).not.toContain(id);
+      expect((await access.myProjects(mate.userId)).projects.map((p) => p.id)).toContain(id);
+      expect((await access.myProjects(stranger.userId)).projects.map((p) => p.id)).not.toContain(id);
       await expect(access.project(stranger.userId, id)).rejects.toThrow('Project not found.');
       await expect(access.addProject(stranger.userId, 'bitbucket', 'company/shared')).rejects.toThrow(
         NotAllowed,
       );
+    });
+
+    it('says which provider did not answer, and still shows the other one', async () => {
+      const { github, bitbucket, access } = setup();
+      const me = await person(github, { 'me/up': 'admin' }).login();
+      await person(bitbucket, { 'company/down': 'write' }).login(me.userId);
+      const up = await access.addProject(me.userId, 'github', 'me/up');
+      await access.addProject(me.userId, 'bitbucket', 'company/down');
+      bitbucket.down = true;
+      const mine = await access.myProjects(me.userId);
+      expect(mine.projects.map((p) => p.id)).toEqual([up]);
+      expect(mine).toMatchObject({ reconnect: [], unavailable: ['bitbucket'] });
+      const all = await access.myRepos(me.userId);
+      expect(all.repos.map((r) => r.fullName)).toEqual(['me/up']);
+      expect(all).toMatchObject({ reconnect: [], unavailable: ['bitbucket'] });
+    });
+
+    it('says when a provider must be connected again, asking it only once', async () => {
+      const { bitbucket, access } = setup();
+      const me = await person(bitbucket, { 'company/a': 'write', 'company/b': 'write' }).login();
+      await access.addProject(me.userId, 'bitbucket', 'company/a');
+      await access.addProject(me.userId, 'bitbucket', 'company/b');
+      await sql`UPDATE accounts SET access_expires_at = now() WHERE user_id = ${me.userId}`;
+      bitbucket.tokens.clear();
+      let refreshes = 0;
+      const real = bitbucket.refresh.bind(bitbucket);
+      bitbucket.refresh = async (t: string) => {
+        refreshes++;
+        return real(t);
+      };
+      expect(await access.myProjects(me.userId)).toEqual({
+        projects: [],
+        reconnect: ['bitbucket'],
+        unavailable: [],
+      });
+      expect(refreshes).toBe(1);
+    });
+
+    it('skips projects of a provider that is not set up on this machine', async () => {
+      const { github, bitbucket, access } = setup();
+      const me = await person(github, { 'me/off': 'admin' }).login();
+      await access.addProject(me.userId, 'github', 'me/off');
+      const bitbucketOnly = new Access(sql, keys, { bitbucket });
+      expect(await bitbucketOnly.myProjects(me.userId)).toEqual({
+        projects: [],
+        reconnect: [],
+        unavailable: [],
+      });
     });
 
     it('lets only repo admins change build values, asking the provider again each time', async () => {

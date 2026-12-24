@@ -7,6 +7,7 @@ import {
   type RepoInfo,
   type RepoProvider,
 } from './types.ts';
+import { refreshOrExplain } from './refresh.ts';
 
 const API = 'https://api.bitbucket.org/2.0';
 const MAX_PAGES = 10;
@@ -89,7 +90,8 @@ export function bitbucketProvider(o: {
     label: 'Bitbucket',
     authorizationUrl: (state) => client.createAuthorizationURL(state),
     exchangeCode: async (code) => tokens(await client.validateAuthorizationCode(code)),
-    refresh: async (refreshToken) => tokens(await client.refreshAccessToken(refreshToken)),
+    refresh: (refreshToken) =>
+      refreshOrExplain('bitbucket', async () => tokens(await client.refreshAccessToken(refreshToken))),
     async user(token) {
       const u = (await getJson<{
         uuid: string;

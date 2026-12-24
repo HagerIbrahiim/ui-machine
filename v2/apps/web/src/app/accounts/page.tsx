@@ -4,7 +4,7 @@ import { disconnectAccount } from '@/lib/actions';
 import { claudeView } from '@/lib/claude';
 import { machine } from '@/lib/server';
 import { requireUser } from '@/lib/session';
-import { Card, ErrorNote, button } from '@/lib/ui';
+import { Card, ErrorNote, button, connectUrl } from '@/lib/ui';
 import { ClaudeRow } from './claude-row';
 import { FigmaRow } from './figma-row';
 
@@ -44,6 +44,9 @@ export default async function Accounts({ searchParams }: { searchParams: Promise
                       Install on an organisation
                     </a>
                   )}
+                  <a href={connectUrl(p.id)} className="text-blue-700 hover:underline">
+                    Connect again
+                  </a>
                   {linked.length > 1 && (
                     <form action={disconnectAccount}>
                       <input type="hidden" name="provider" value={p.id} />
@@ -52,7 +55,7 @@ export default async function Accounts({ searchParams }: { searchParams: Promise
                   )}
                 </span>
               ) : (
-                <a href={`/auth/${p.id}/start?intent=link`} className={button}>
+                <a href={connectUrl(p.id)} className={button}>
                   Connect
                 </a>
               )}

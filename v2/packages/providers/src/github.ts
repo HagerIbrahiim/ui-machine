@@ -7,6 +7,7 @@ import {
   type RepoInfo,
   type RepoProvider,
 } from './types.ts';
+import { refreshOrExplain } from './refresh.ts';
 
 const API = 'https://api.github.com';
 const HEADERS = { 'x-github-api-version': '2022-11-28' };
@@ -79,7 +80,8 @@ export function githubProvider(o: {
     // A GitHub App takes no scopes: what it may do is set on the app itself.
     authorizationUrl: (state) => client.createAuthorizationURL(state, []),
     exchangeCode: async (code) => tokens(await client.validateAuthorizationCode(code)),
-    refresh: async (refreshToken) => tokens(await client.refreshAccessToken(refreshToken)),
+    refresh: (refreshToken) =>
+      refreshOrExplain('github', async () => tokens(await client.refreshAccessToken(refreshToken))),
     async user(token) {
       const u = (await get<{ id: number; login: string; name: string | null; avatar_url: string }>(
         '/user',

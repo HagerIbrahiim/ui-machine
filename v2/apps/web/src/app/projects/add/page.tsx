@@ -2,7 +2,7 @@ import { linkedAccounts } from '@uim/auth';
 import { addProject } from '@/lib/actions';
 import { machine } from '@/lib/server';
 import { requireUser } from '@/lib/session';
-import { Card, ErrorNote, ProviderTag, input, tag } from '@/lib/ui';
+import { Card, ErrorNote, ProviderNotes, ProviderTag, input } from '@/lib/ui';
 
 export const dynamic = 'force-dynamic';
 
@@ -14,7 +14,7 @@ export default async function AddProject({
   const user = await requireUser();
   const { q = '', error } = await searchParams;
   const m = machine();
-  const [{ repos, reconnect }, existing] = await Promise.all([
+  const [{ repos, ...problems }, { projects: existing }] = await Promise.all([
     m.access.myRepos(user.id),
     m.access.myProjects(user.id),
   ]);
@@ -24,18 +24,15 @@ export default async function AddProject({
   const github = m.providers.github;
   const noGithubRepos =
     !!github?.installUrl &&
+    !problems.reconnect.includes('github') &&
+    !problems.unavailable.includes('github') &&
     linked.some((a) => a.provider === 'github') &&
     !repos.some((r) => r.provider === 'github');
   const shown = repos.filter((r) => !query || r.fullName.toLowerCase().includes(query)).slice(0, 100);
   return (
     <Card title="Add project">
       <ErrorNote error={error} />
-      {reconnect.map((p) => (
-        <ErrorNote
-          key={p}
-          error={`${tag(p)} refused the saved login. Connect it again on the Accounts page.`}
-        />
-      ))}
+      <ProviderNotes {...problems} />
       {noGithubRepos && (
         <p className="mb-4 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900">
           No GitHub repos yet: the UI Machine app is not installed where your repos are.{' '}

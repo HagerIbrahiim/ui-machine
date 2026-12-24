@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import type { ProviderProblems } from '@uim/auth';
 
 export const tag = (provider: string) =>
   provider === 'github' ? 'GitHub' : provider === 'bitbucket' ? 'Bitbucket' : provider;
@@ -14,6 +15,34 @@ export function ErrorNote({ error }: { error?: string | string[] }) {
     <p className="mb-4 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800">
       {String(error)}
     </p>
+  );
+}
+
+/** Where a user connects a provider account, or renews its login. */
+export const connectUrl = (provider: string) => `/auth/${provider}/start?intent=link`;
+
+export const hasProblems = (p: ProviderProblems) => p.reconnect.length + p.unavailable.length > 0;
+
+/** Why repos or projects may be missing from the page, and what to do about it. */
+export function ProviderNotes({ reconnect, unavailable }: ProviderProblems) {
+  const style = 'mb-4 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900';
+  return (
+    <>
+      {reconnect.map((p) => (
+        <p key={p} className={style}>
+          Your {tag(p)} login has ended, so its projects are not shown.{' '}
+          <a href={connectUrl(p)} className="font-medium underline">
+            Connect {tag(p)} again
+          </a>
+        </p>
+      ))}
+      {unavailable.map((p) => (
+        <p key={p} className={style}>
+          {tag(p)} is not answering, so some projects may be missing here. Nothing was deleted: reload the
+          page in a minute.
+        </p>
+      ))}
+    </>
   );
 }
 

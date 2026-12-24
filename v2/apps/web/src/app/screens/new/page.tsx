@@ -3,7 +3,7 @@ import { hasPlugin } from '@uim/store';
 import { hasClaude } from '@/lib/claude';
 import { machine } from '@/lib/server';
 import { requireUser } from '@/lib/session';
-import { Card, ProviderTag, button } from '@/lib/ui';
+import { Card, ProviderNotes, ProviderTag, button, hasProblems } from '@/lib/ui';
 import { NewScreenForm } from './form';
 
 export const dynamic = 'force-dynamic';
@@ -11,10 +11,17 @@ export const dynamic = 'force-dynamic';
 export default async function NewScreen({ searchParams }: { searchParams: Promise<{ project?: string }> }) {
   const user = await requireUser();
   const m = machine();
-  const projects = await m.access.myProjects(user.id);
+  const { projects, ...problems } = await m.access.myProjects(user.id);
   const asked = Number((await searchParams).project);
   const project = projects.find((p) => p.id === asked) ?? (projects.length === 1 ? projects[0] : undefined);
 
+  if (projects.length === 0 && hasProblems(problems)) {
+    return (
+      <Card title="New screen">
+        <ProviderNotes {...problems} />
+      </Card>
+    );
+  }
   if (projects.length === 0) {
     return (
       <Card title="New screen">
@@ -57,6 +64,7 @@ export default async function NewScreen({ searchParams }: { searchParams: Promis
   if (!project) {
     return (
       <Card title="New screen: pick the project">
+        <ProviderNotes {...problems} />
         <ul className="divide-y divide-slate-100">
           {projects.map((p) => (
             <li key={p.id} className="py-2">

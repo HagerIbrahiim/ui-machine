@@ -2,7 +2,7 @@ import Link from 'next/link';
 import { machine } from '@/lib/server';
 import { requireUser } from '@/lib/session';
 import { myScreens } from '@/lib/data';
-import { Card, ProviderTag, button } from '@/lib/ui';
+import { Card, ProviderNotes, ProviderTag, button, hasProblems } from '@/lib/ui';
 import { designSays } from './screens/[id]/status';
 
 export const dynamic = 'force-dynamic';
@@ -19,7 +19,10 @@ const statusColour: Record<string, string> = {
 export default async function Home() {
   const user = await requireUser();
   const m = machine();
-  const [projects, screens] = await Promise.all([m.access.myProjects(user.id), myScreens(m.sql, user.id)]);
+  const [{ projects, ...problems }, screens] = await Promise.all([
+    m.access.myProjects(user.id),
+    myScreens(m.sql, user.id),
+  ]);
   return (
     <>
       <Card
@@ -30,8 +33,11 @@ export default async function Home() {
           </Link>
         }
       >
+        <ProviderNotes {...problems} />
         {projects.length === 0 ? (
-          <p className="text-sm text-slate-600">No projects yet. Add one of your repos to start.</p>
+          !hasProblems(problems) && (
+            <p className="text-sm text-slate-600">No projects yet. Add one of your repos to start.</p>
+          )
         ) : (
           <ul className="divide-y divide-slate-100">
             {projects.map((p) => (

@@ -1,5 +1,6 @@
 import {
   ProviderAuthError,
+  ProviderUnavailableError,
   type Permission,
   type ProviderId,
   type RepoInfo,
@@ -16,6 +17,28 @@ export interface ProjectView {
   repo: string;
   defaultBranch: string | null;
   permission: Permission;
+}
+
+/** Providers whose repos or projects are missing from a list, and why. */
+export interface ProviderProblems {
+  /** The saved login was refused: the user must connect the account again. */
+  reconnect: ProviderId[];
+  /** No answer right now: worth trying again in a minute. */
+  unavailable: ProviderId[];
+}
+
+/** Notes a provider's problem, so a list can still show the rest. Any other error is a bug: thrown on. */
+function noteProblem(problems: ProviderProblems, id: ProviderId, e: unknown): void {
+  const list =
+    e instanceof ProviderAuthError
+      ? problems.reconnect
+      : e instanceof ProviderUnavailableError
+        ? problems.unavailable
+        : null;
+  if (!list) throw e;
+  if (list.includes(id)) return;
+  list.push(id);
+  console.warn((e as Error).message);
 }
 
 /** The user may not do this. The message is shown as is. */
@@ -69,21 +92,20 @@ export class Access {
   }
 
   /** Every repo the user can read, from every connected provider, newest first. */
-  async myRepos(userId: number): Promise<{ repos: RepoInfo[]; reconnect: ProviderId[] }> {
+  async myRepos(userId: number): Promise<{ repos: RepoInfo[] } & ProviderProblems> {
     const repos: RepoInfo[] = [];
-    const reconnect: ProviderId[] = [];
+    const problems: ProviderProblems = { reconnect: [], unavailable: [] };
     for (const id of Object.keys(this.providers) as ProviderId[]) {
       try {
         const token = await this.token(userId, id);
         if (!token) continue;
         repos.push(...(await this.cached(`repos:${userId}:${id}`, () => this.provider(id).repos(token))));
       } catch (e) {
-        if (e instanceof ProviderAuthError) reconnect.push(id);
-        else throw e;
+        noteProblem(problems, id, e);
       }
     }
     repos.sort((a, b) => (b.updatedAt ?? '').localeCompare(a.updatedAt ?? ''));
-    return { repos, reconnect };
+    return { repos, ...problems };
   }
 
   /** Anyone who can read the repo can add it; it then appears for every teammate with access. */
@@ -99,20 +121,38 @@ export class Access {
   }
 
   /** Projects on providers the user connected, that the user can read now. */
-  async myProjects(userId: number): Promise<ProjectView[]> {
+  async myProjects(userId: number): Promise<{ projects: ProjectView[] } & ProviderProblems> {
     const rows = await this.sql<
       Array<{ id: number; provider: ProviderId; repo: string; defaultBranch: string | null }>
     >`
       SELECT p.id::int, p.provider, p.repo, p.default_branch AS "defaultBranch"
       FROM projects p JOIN accounts a ON a.provider = p.provider AND a.user_id = ${userId}
       ORDER BY p.repo`;
+    const problems: ProviderProblems = { reconnect: [], unavailable: [] };
+    // The token first, once per provider: with a dead login, every project would try the same refresh in turn.
+    const ready = new Set<ProviderId>();
+    for (const id of new Set(rows.map((r) => r.provider))) {
+      if (!this.providers[id]) continue;
+      try {
+        if (await this.token(userId, id)) ready.add(id);
+      } catch (e) {
+        noteProblem(problems, id, e);
+      }
+    }
     const views = await Promise.all(
-      rows.map(async (r) => {
-        const permission = await this.permission(userId, r.provider, r.repo).catch(() => null);
-        return permission ? { ...r, permission } : null;
-      }),
+      rows
+        .filter((r) => ready.has(r.provider))
+        .map(async (r) => {
+          try {
+            const permission = await this.permission(userId, r.provider, r.repo);
+            return permission ? { ...r, permission } : null;
+          } catch (e) {
+            noteProblem(problems, r.provider, e);
+            return null;
+          }
+        }),
     );
-    return views.filter((v): v is ProjectView => v !== null);
+    return { projects: views.filter((v): v is ProjectView => v !== null), ...problems };
   }
 
   /** The project, if the user can read it. Otherwise "not found", so nobody learns which repos exist. */
