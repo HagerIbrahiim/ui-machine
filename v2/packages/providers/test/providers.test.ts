@@ -31,12 +31,9 @@ function fakeHttp(routes: Record<string, unknown>) {
   return { fn, calls };
 }
 
-const options = (fetch: Fetch) => ({
-  clientId: 'id',
-  clientSecret: 'secret',
-  redirectUri: 'http://localhost:3000/cb',
-  fetch,
-});
+const app = { clientId: 'id', clientSecret: 'secret', redirectUri: 'http://localhost:3000/cb' };
+const options = (fetch: Fetch) => ({ app, fetch });
+const githubOptions = (fetch: Fetch) => ({ ...app, fetch });
 
 describe('when a provider refuses or does not answer', () => {
   afterEach(() => {
@@ -47,7 +44,7 @@ describe('when a provider refuses or does not answer', () => {
   /** The login library calls the global fetch. */
   const refreshWith = (answer: () => Promise<Response>) => {
     vi.stubGlobal('fetch', answer);
-    return bitbucketProvider(options(fetch)).refresh('old');
+    return bitbucketProvider(options(fetch)).oauth!.refresh('old');
   };
   const json = (status: number, body: unknown) => async () => new Response(JSON.stringify(body), { status });
 
@@ -89,8 +86,8 @@ describe('when a provider refuses or does not answer', () => {
 describe('GitHub (GitHub App)', () => {
   it('asks for no scopes (the app sets its permissions) and maps the user', async () => {
     const http = fakeHttp({ '/user': { id: 42, login: 'hager', name: null, avatar_url: 'a.png' } });
-    const gh = githubProvider({ ...options(http.fn), appSlug: 'ui-machine' });
-    const url = gh.authorizationUrl('st4te');
+    const gh = githubProvider({ ...githubOptions(http.fn), appSlug: 'ui-machine' });
+    const url = gh.oauth!.authorizationUrl('st4te');
     expect(url.host).toBe('github.com');
     expect(url.searchParams.has('scope')).toBe(false);
     expect(url.searchParams.get('state')).toBe('st4te');
@@ -113,10 +110,10 @@ describe('GitHub (GitHub App)', () => {
       [{ admin: false, push: false, pull: true }, 'read'],
     ];
     for (const [perms, expected] of cases) {
-      const gh = githubProvider(options(fakeHttp({ '/repos/o/r': repo(perms) }).fn));
+      const gh = githubProvider(githubOptions(fakeHttp({ '/repos/o/r': repo(perms) }).fn));
       expect((await gh.repo('t', 'o/r'))?.permission).toBe(expected);
     }
-    expect(await githubProvider(options(fakeHttp({}).fn)).repo('t', 'o/r')).toBeNull();
+    expect(await githubProvider(githubOptions(fakeHttp({}).fn)).repo('t', 'o/r')).toBeNull();
   });
 
   it('lists only repos of the app installations the user can see, without repeats, every page', async () => {
@@ -135,18 +132,18 @@ describe('GitHub (GitHub App)', () => {
         repositories: [...repos(1, 0, '2026-01-01'), ...repos(1, 500, '2026-12-01')],
       },
     });
-    const list = await githubProvider(options(http.fn)).repos('t');
+    const list = await githubProvider(githubOptions(http.fn)).repos('t');
     expect(list).toHaveLength(103);
     expect(list[0]!.fullName).toBe('o/r500');
   });
 
   it('sees nothing when the app is installed nowhere', async () => {
     const http = fakeHttp({ '/user/installations?per_page=100&page=1': { installations: [] } });
-    expect(await githubProvider(options(http.fn)).repos('t')).toEqual([]);
+    expect(await githubProvider(githubOptions(http.fn)).repos('t')).toEqual([]);
   });
 
   it('turns a refused token into "connect again"', async () => {
-    const gh = githubProvider(options(fakeHttp({ '/user': 401 }).fn));
+    const gh = githubProvider(githubOptions(fakeHttp({ '/user': 401 }).fn));
     await expect(gh.user('t')).rejects.toThrow(ProviderAuthError);
   });
 });
@@ -214,6 +211,39 @@ describe('Bitbucket', () => {
     ]);
     expect(http.calls).toHaveLength(1);
     expect(decodeURIComponent(http.calls[0]!.url)).toContain('name ~ "release"');
+  });
+});
+
+describe('Bitbucket with a personal token', () => {
+  const WORKSPACES = '/2.0/user/workspaces?pagelen=1';
+  const REPOS = '/2.0/repositories/w?role=member&pagelen=1';
+  const good = {
+    '/2.0/user': { uuid: '{u}' },
+    [WORKSPACES]: { values: [{ workspace: { slug: 'w' } }] },
+    [REPOS]: { values: [] },
+  };
+  const missing = (routes: Record<string, unknown>) =>
+    bitbucketProvider({ fetch: fakeHttp(routes).fn }).personalToken!.missingScopes('t');
+
+  it('needs no app: there is no OAuth login without one', () => {
+    const bb = bitbucketProvider({});
+    expect(bb.oauth).toBeUndefined();
+    expect(bb.personalToken!.createUrl).toMatch(/^https:\/\/id\.atlassian\.com\//);
+  });
+
+  it('names the read scopes a token does not have', async () => {
+    expect(await missing(good)).toEqual([]);
+    expect(await missing({ ...good, '/2.0/user': 403 })).toEqual(['read:user:bitbucket']);
+    expect(await missing({ ...good, [WORKSPACES]: 403 })).toEqual(['read:workspace:bitbucket']);
+    expect(await missing({ ...good, [REPOS]: 403 })).toEqual(['read:repository:bitbucket']);
+  });
+
+  it('accepts a person who is in no workspace', async () => {
+    expect(await missing({ ...good, [WORKSPACES]: { values: [] } })).toEqual([]);
+  });
+
+  it('does not take a refused token for a missing scope', async () => {
+    await expect(missing({ ...good, '/2.0/user': 401 })).rejects.toThrow(ProviderAuthError);
   });
 });
 

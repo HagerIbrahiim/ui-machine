@@ -2,13 +2,15 @@ import Link from 'next/link';
 import type { ReactNode } from 'react';
 import { Arrow, ProviderMark, Star } from '../icons';
 import { Pip } from '../pip';
-import { ErrorNote } from '@/lib/ui';
+import { ErrorNote, tokenUrl } from '@/lib/ui';
 import { MorphStage } from './morph-stage';
 import { Story } from './story';
 
 export interface SignIn {
   id: string;
   label: string;
+  /** A token of your own works too, beside the button. */
+  token: boolean;
 }
 
 /** The front door. `signIn` is null for people who are already in: they get a way back to their screens. */
@@ -105,7 +107,19 @@ function Enter({ signIn, error, centred }: { signIn: SignIn[] | null; error?: st
           <p className="note note-bad">No login is set up yet: add the GitHub or Bitbucket app settings.</p>
         )}
       </div>
-      <p className="mt-5 text-sm text-haze">No new password. You can connect the other account later.</p>
+      <p className="mt-5 text-sm text-haze">
+        No new password. You can connect the other account later.
+        {signIn
+          .filter((p) => p.token)
+          .map((p) => (
+            <span key={p.id}>
+              {' '}
+              <a href={tokenUrl(p.id)} className="link">
+                Use a {p.label} token
+              </a>
+            </span>
+          ))}
+      </p>
     </div>
   );
 }

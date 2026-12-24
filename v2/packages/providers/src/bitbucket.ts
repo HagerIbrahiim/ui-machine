@@ -3,6 +3,7 @@ import {
   checkFullName,
   getJson,
   type Fetch,
+  type OAuthLogin,
   type Permission,
   type RepoInfo,
   type RepoProvider,
@@ -24,17 +25,43 @@ interface Page<T> {
   next?: string;
 }
 
-/**
- * Bitbucket Cloud through an OAuth consumer (permissions are set on the consumer: Account read and
- * Repositories read in phase 3). Access tokens last about 2 hours and are refreshed with the refresh token.
- */
-export function bitbucketProvider(o: {
+interface OAuthApp {
   clientId: string;
   clientSecret: string;
   redirectUri: string;
-  fetch?: Fetch;
-}): RepoProvider {
-  const client = new Bitbucket(o.clientId, o.clientSecret, o.redirectUri);
+}
+
+/** Read and write are separate here: a write scope does not include the read one. */
+const TOKEN_SCOPES = [
+  'read:user:bitbucket',
+  'read:workspace:bitbucket',
+  'read:repository:bitbucket',
+  'write:repository:bitbucket',
+  'read:pullrequest:bitbucket',
+  'write:pullrequest:bitbucket',
+] as const;
+
+/** Access tokens last about 2 hours and are refreshed with the refresh token. */
+function oauthLogin(app: OAuthApp): OAuthLogin {
+  const client = new Bitbucket(app.clientId, app.clientSecret, app.redirectUri);
+  const tokens = (t: Awaited<ReturnType<Bitbucket['validateAuthorizationCode']>>) => ({
+    accessToken: t.accessToken(),
+    refreshToken: t.hasRefreshToken() ? t.refreshToken() : null,
+    expiresAt: t.accessTokenExpiresAt(),
+  });
+  return {
+    authorizationUrl: (state) => client.createAuthorizationURL(state),
+    exchangeCode: async (code) => tokens(await client.validateAuthorizationCode(code)),
+    refresh: (refreshToken) =>
+      refreshOrExplain('bitbucket', async () => tokens(await client.refreshAccessToken(refreshToken))),
+  };
+}
+
+/**
+ * Bitbucket Cloud. A person logs in with a personal API token, or, when this machine has an OAuth app, on
+ * Bitbucket's own page. Bitbucket takes both kinds of token the same way, so nothing else has to know which.
+ */
+export function bitbucketProvider(o: { app?: OAuthApp; fetch?: Fetch }): RepoProvider {
   const f = o.fetch ?? fetch;
 
   /** Follows `next` links, which Bitbucket gives as full URLs on its own API host only. */
@@ -59,11 +86,17 @@ export function bitbucketProvider(o: {
     updatedAt: r.updated_on ?? null,
   });
 
-  const tokens = (t: Awaited<ReturnType<Bitbucket['validateAuthorizationCode']>>) => ({
-    accessToken: t.accessToken(),
-    refreshToken: t.hasRefreshToken() ? t.refreshToken() : null,
-    expiresAt: t.accessTokenExpiresAt(),
-  });
+  async function missingScopes(token: string): Promise<string[]> {
+    const get = <T>(path: string) => getJson<T>(f, 'bitbucket', `${API}${path}`, token);
+    const missing: string[] = [];
+    if (!(await get('/user'))) missing.push('read:user:bitbucket');
+    const mine = await get<Page<{ workspace: { slug: string } }>>('/user/workspaces?pagelen=1');
+    if (!mine) missing.push('read:workspace:bitbucket');
+    const ws = mine?.values[0]?.workspace.slug;
+    if (ws && !(await get(`/repositories/${encodeURIComponent(ws)}?role=member&pagelen=1`)))
+      missing.push('read:repository:bitbucket');
+    return missing;
+  }
 
   async function workspaces(token: string): Promise<string[]> {
     // The newer per-user endpoint first; the older one as a fallback.
@@ -88,10 +121,12 @@ export function bitbucketProvider(o: {
   return {
     id: 'bitbucket',
     label: 'Bitbucket',
-    authorizationUrl: (state) => client.createAuthorizationURL(state),
-    exchangeCode: async (code) => tokens(await client.validateAuthorizationCode(code)),
-    refresh: (refreshToken) =>
-      refreshOrExplain('bitbucket', async () => tokens(await client.refreshAccessToken(refreshToken))),
+    oauth: o.app && oauthLogin(o.app),
+    personalToken: {
+      createUrl: 'https://id.atlassian.com/manage-profile/security/api-tokens',
+      scopes: TOKEN_SCOPES,
+      missingScopes,
+    },
     async user(token) {
       const u = (await getJson<{
         uuid: string;

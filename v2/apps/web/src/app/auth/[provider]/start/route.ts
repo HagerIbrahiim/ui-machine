@@ -13,8 +13,10 @@ export async function GET(req: NextRequest, ctx: { params: Promise<{ provider: s
   if (intent === 'link' && !(await currentUser()))
     return NextResponse.redirect(new URL('/login', m.publicUrl));
 
+  if (!provider.oauth) return NextResponse.redirect(new URL(`/auth/${provider.id}/token`, m.publicUrl));
+
   const pending = newPendingLogin(provider.id, intent);
-  const res = NextResponse.redirect(provider.authorizationUrl(pending.state));
+  const res = NextResponse.redirect(provider.oauth.authorizationUrl(pending.state));
   res.cookies.set(OAUTH_COOKIE, JSON.stringify(pending), {
     httpOnly: true,
     sameSite: 'lax',

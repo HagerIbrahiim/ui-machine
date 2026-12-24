@@ -1,8 +1,7 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import { LoginRefused, SESSION_COOKIE, completeLogin, createSession } from '@uim/auth';
 import type { ProviderId } from '@uim/providers';
-import { isUuid } from '@uim/store';
-import { CONNECT_COOKIE } from '@/lib/connect-cookie';
+import { CONNECT_COOKIE, pageAfterLogin } from '@/lib/connect-cookie';
 import { machine } from '@/lib/server';
 import { cookieOptions, currentUser } from '@/lib/session';
 import { OAUTH_COOKIE, readPendingLogin, sameState } from '@uim/auth';
@@ -20,7 +19,7 @@ export async function GET(req: NextRequest, ctx: { params: Promise<{ provider: s
   const pending = readPendingLogin(req.cookies.get(OAUTH_COOKIE)?.value);
   const state = req.nextUrl.searchParams.get('state') ?? '';
   const code = req.nextUrl.searchParams.get('code');
-  if (!provider || !pending || pending.provider !== id || !sameState(pending.state, state)) {
+  if (!provider?.oauth || !pending || pending.provider !== id || !sameState(pending.state, state)) {
     return fail('The login expired or did not start here. Try again.');
   }
   if (!code) return fail(`${provider.label} did not allow the login.`);
@@ -28,11 +27,9 @@ export async function GET(req: NextRequest, ctx: { params: Promise<{ provider: s
   const me = pending.intent === 'link' ? await currentUser() : null;
   if (pending.intent === 'link' && !me) return fail('Log in first, then connect the other account.');
   try {
-    const tokens = await provider.exchangeCode(code);
+    const tokens = await provider.oauth.exchangeCode(code);
     const { userId } = await completeLogin(m.sql, m.keys, provider, tokens, me?.id ?? null);
-    // The login started at the Figma plugin's page: back to it.
-    const connect = req.cookies.get(CONNECT_COOKIE)?.value;
-    const next = me ? '/accounts' : isUuid(connect) ? `/connect-figma?id=${connect}` : '/';
+    const next = me ? '/accounts' : pageAfterLogin(req.cookies.get(CONNECT_COOKIE)?.value);
     const res = NextResponse.redirect(new URL(next, m.publicUrl));
     res.cookies.delete({ name: OAUTH_COOKIE, path: '/auth' });
     res.cookies.delete({ name: CONNECT_COOKIE, path: '/auth' });

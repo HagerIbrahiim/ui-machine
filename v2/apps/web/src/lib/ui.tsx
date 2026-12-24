@@ -25,6 +25,7 @@ export function ErrorNote({ error }: { error?: string | string[] }) {
 
 /** Where a user connects a provider account, or renews its login. */
 export const connectUrl = (provider: string) => `/auth/${provider}/start?intent=link`;
+export const tokenUrl = (provider: string) => `/auth/${provider}/token`;
 
 export const hasProblems = (p: ProviderProblems) => p.reconnect.length + p.unavailable.length > 0;
 

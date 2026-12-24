@@ -18,7 +18,7 @@ export class LoginRefused extends Error {
 const context = (provider: ProviderId, providerUserId: string) => `uim-account:${provider}:${providerUserId}`;
 
 /**
- * The end of an OAuth login. `currentUserId` is the logged-in user when this is "connect another
+ * The end of every login. `currentUserId` is the logged-in user when this is "connect another
  * account", or null for a plain login. Accounts are linked only this way, never by matching emails.
  */
 export async function completeLogin(
@@ -85,6 +85,33 @@ export async function completeLogin(
               ${values.ciphertext}, ${values.tag}, ${values.expires})`;
     return { userId, created, linked: !created };
   });
+}
+
+/** Logs in, or connects an account, with a token the person made at the provider and pasted here. */
+export async function loginWithPersonalToken(
+  sql: Sql,
+  keys: KeyRing,
+  provider: RepoProvider,
+  pasted: string,
+  currentUserId: number | null,
+): Promise<{ userId: number; created: boolean; linked: boolean }> {
+  const { label, personalToken } = provider;
+  if (!personalToken) throw new LoginRefused(`${label} is not connected with a token here.`);
+  const token = pasted.trim();
+  if (!/^[\w.=+/-]{20,1000}$/.test(token))
+    throw new LoginRefused(`That is not a ${label} token. Copy the whole token and paste it again.`);
+  const missing = await personalToken.missingScopes(token).catch((e: unknown) => {
+    if (!(e instanceof ProviderAuthError)) throw e;
+    throw new LoginRefused(
+      `${label} refused this token. Check that it is whole, not expired, and made "with scopes" for ${label}.`,
+    );
+  });
+  if (missing.length > 0)
+    throw new LoginRefused(
+      `This token may not do enough. Make a new one and also tick: ${missing.join(', ')}.`,
+    );
+  // It cannot be refreshed. When it ends, the provider refuses it and the pages ask to connect again.
+  return completeLogin(sql, keys, provider, { accessToken: token }, currentUserId);
 }
 
 export async function linkedAccounts(sql: Sql, userId: number): Promise<LinkedAccount[]> {
@@ -156,13 +183,14 @@ export async function providerToken(
     if (!row) return null;
     const saved = open(row);
     if (validLongEnough(row.expiresAt)) return saved.accessToken; // refreshed meanwhile by someone else
-    if (!saved.refreshToken) {
+    // No app here (any more): an old OAuth login ends when its token does.
+    if (!saved.refreshToken || !provider.oauth) {
       refused = true;
       return null;
     }
     let fresh: Tokens;
     try {
-      fresh = await provider.refresh(saved.refreshToken);
+      fresh = await provider.oauth.refresh(saved.refreshToken);
     } catch (e) {
       if (!(e instanceof ProviderAuthError)) throw e;
       await tx`UPDATE accounts SET access_expires_at = now() WHERE user_id = ${userId} AND provider = ${provider.id}`;

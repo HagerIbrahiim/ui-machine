@@ -2,7 +2,15 @@
 
 import { cookies } from 'next/headers';
 import { redirect } from 'next/navigation';
-import { LoginRefused, NotAllowed, SESSION_COOKIE, deleteSession, disconnect } from '@uim/auth';
+import {
+  LoginRefused,
+  NotAllowed,
+  SESSION_COOKIE,
+  createSession,
+  deleteSession,
+  disconnect,
+  loginWithPersonalToken,
+} from '@uim/auth';
 import type { JobRequest } from '@uim/core';
 import { ProviderAuthError, ProviderUnavailableError, type ProviderId } from '@uim/providers';
 import {
@@ -21,10 +29,11 @@ import {
 } from '@uim/store';
 import { requireClaude } from './claude';
 import { readClaudeCode } from './claude-code';
+import { CONNECT_COOKIE, pageAfterLogin } from './connect-cookie';
 import { FINISHED, OPEN_JOBS_PER_USER, jobForUser, openJobs } from './jobs';
 import { checkNewScreen, figmaFileKey } from './new-screen';
 import { machine } from './server';
-import { requireUser } from './session';
+import { cookieOptions, currentUser, requireUser } from './session';
 
 /** Known refusals go back to the page as a message; anything else is a real error. */
 function refusal(e: unknown): string {
@@ -42,6 +51,30 @@ export async function logout() {
   await deleteSession(machine().sql, jar.get(SESSION_COOKIE)?.value);
   jar.delete(SESSION_COOKIE);
   redirect('/login');
+}
+
+/** The token page's form: a login, or "connect another account" for someone who is already in. */
+export async function connectWithToken(id: ProviderId, formData: FormData) {
+  const me = await currentUser();
+  const m = machine();
+  const provider = m.providers[id];
+  if (!provider) redirect('/login');
+  let userId: number | null = null;
+  let error: string | undefined;
+  try {
+    const pasted = String(formData.get('token') ?? '');
+    ({ userId } = await loginWithPersonalToken(m.sql, m.keys, provider, pasted, me?.id ?? null));
+  } catch (e) {
+    error = refusal(e);
+  }
+  if (userId === null) redirect(`/auth/${provider.id}/token?error=${encodeURIComponent(error!)}`);
+  if (me) redirect('/accounts');
+  const jar = await cookies();
+  const next = pageAfterLogin(jar.get(CONNECT_COOKIE)?.value);
+  jar.delete({ name: CONNECT_COOKIE, path: '/auth' });
+  const session = await createSession(m.sql, userId);
+  jar.set(SESSION_COOKIE, session.token, cookieOptions(session.expiresAt));
+  redirect(next);
 }
 
 export async function disconnectAccount(formData: FormData) {

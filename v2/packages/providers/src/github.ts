@@ -78,10 +78,12 @@ export function githubProvider(o: {
       ? `https://github.com/apps/${encodeURIComponent(o.appSlug)}/installations/new`
       : undefined,
     // A GitHub App takes no scopes: what it may do is set on the app itself.
-    authorizationUrl: (state) => client.createAuthorizationURL(state, []),
-    exchangeCode: async (code) => tokens(await client.validateAuthorizationCode(code)),
-    refresh: (refreshToken) =>
-      refreshOrExplain('github', async () => tokens(await client.refreshAccessToken(refreshToken))),
+    oauth: {
+      authorizationUrl: (state) => client.createAuthorizationURL(state, []),
+      exchangeCode: async (code) => tokens(await client.validateAuthorizationCode(code)),
+      refresh: (refreshToken) =>
+        refreshOrExplain('github', async () => tokens(await client.refreshAccessToken(refreshToken))),
+    },
     async user(token) {
       const u = (await get<{ id: number; login: string; name: string | null; avatar_url: string }>(
         '/user',

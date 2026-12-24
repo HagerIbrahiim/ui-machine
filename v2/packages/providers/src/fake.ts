@@ -1,7 +1,9 @@
 import {
   ProviderAuthError,
   ProviderUnavailableError,
+  type OAuthLogin,
   type Permission,
+  type PersonalTokenLogin,
   type ProviderId,
   type ProviderUser,
   type RepoInfo,
@@ -21,10 +23,28 @@ export class FakeProvider implements RepoProvider {
   calls = 0;
   /** true: the provider answers nothing. */
   down = false;
+  /** Scopes a personal token lacks. */
+  missing: string[] = [];
+  readonly oauth: OAuthLogin = {
+    authorizationUrl: (state) => new URL(`https://${this.id}.example/authorize?state=${state}`),
+    exchangeCode: (code) => this.exchangeCode(code),
+    refresh: (refreshToken) => this.refresh(refreshToken),
+  };
+  /** Only Bitbucket has them, like the real ones. */
+  readonly personalToken?: PersonalTokenLogin;
   private n = 0;
 
   constructor(readonly id: ProviderId) {
     this.label = id === 'github' ? 'GitHub' : 'Bitbucket';
+    if (id === 'bitbucket')
+      this.personalToken = {
+        createUrl: 'https://bitbucket.example/tokens',
+        scopes: ['read:user:bitbucket'],
+        missingScopes: async (token) => {
+          this.who(token);
+          return this.missing;
+        },
+      };
   }
 
   addUser(u: ProviderUser, repos: Record<string, Permission> = {}): string {
@@ -35,11 +55,7 @@ export class FakeProvider implements RepoProvider {
     return code;
   }
 
-  authorizationUrl(state: string): URL {
-    return new URL(`https://${this.id}.example/authorize?state=${state}`);
-  }
-
-  async exchangeCode(code: string) {
+  private async exchangeCode(code: string) {
     const userId = this.codes.get(code);
     if (!userId) throw new Error('bad code');
     const token = `${this.id}-token-${++this.n}`;
@@ -51,7 +67,7 @@ export class FakeProvider implements RepoProvider {
     };
   }
 
-  async refresh(refreshToken: string) {
+  private async refresh(refreshToken: string) {
     this.mustBeUp();
     const old = refreshToken.replace(/^refresh-/, '');
     const userId = this.tokens.get(old);

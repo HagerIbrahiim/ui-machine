@@ -4,7 +4,7 @@ import { disconnectAccount } from '@/lib/actions';
 import { claudeView } from '@/lib/claude';
 import { machine } from '@/lib/server';
 import { requireUser } from '@/lib/session';
-import { ErrorNote, connectUrl, quietButton } from '@/lib/ui';
+import { ErrorNote, connectUrl, quietButton, tokenUrl } from '@/lib/ui';
 import { ProviderMark } from '@/components/icons';
 import { SetupBar } from '@/components/journey';
 import { ClaudeRow } from './claude-row';
@@ -60,6 +60,7 @@ export default async function Accounts({ searchParams }: { searchParams: Promise
                       <a href={connectUrl(p.id)} className="link">
                         Connect again
                       </a>
+                      {p.oauth && p.personalToken && <TokenLink provider={p.id} />}
                       {linked.length > 1 && (
                         <form action={disconnectAccount}>
                           <input type="hidden" name="provider" value={p.id} />
@@ -68,9 +69,12 @@ export default async function Accounts({ searchParams }: { searchParams: Promise
                       )}
                     </>
                   ) : (
-                    <a href={connectUrl(p.id)} className={quietButton}>
-                      Connect
-                    </a>
+                    <>
+                      {p.oauth && p.personalToken && <TokenLink provider={p.id} />}
+                      <a href={connectUrl(p.id)} className={quietButton}>
+                        Connect
+                      </a>
+                    </>
                   )
                 }
               />
@@ -80,5 +84,14 @@ export default async function Accounts({ searchParams }: { searchParams: Promise
         <p className="mt-5 text-sm text-haze">Slack comes later.</p>
       </section>
     </>
+  );
+}
+
+/** Beside the normal way in: a token from the person's own account. */
+function TokenLink({ provider }: { provider: string }) {
+  return (
+    <a href={tokenUrl(provider)} className="link">
+      Use a token
+    </a>
   );
 }

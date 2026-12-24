@@ -26,15 +26,36 @@ export interface RepoInfo {
 
 export type Permission = 'admin' | 'write' | 'read';
 
+/** Logging in on the provider's own page. Needs an app registered at the provider. */
+export interface OAuthLogin {
+  authorizationUrl(state: string): URL;
+  exchangeCode(code: string): Promise<Tokens>;
+  refresh(refreshToken: string): Promise<Tokens>;
+}
+
+/** Logging in with a token the person makes in their own account. Needs no app. */
+export interface PersonalTokenLogin {
+  /** The provider's page where the person makes the token. */
+  createUrl: string;
+  /** What the token must be allowed to do. */
+  scopes: readonly string[];
+  /**
+   * The scopes this token lacks, as far as reading can tell: a missing write scope only shows when something
+   * is written. A token the provider does not know → ProviderAuthError.
+   */
+  missingScopes(token: string): Promise<string[]>;
+}
+
 /** One code host. Everything the website needs from GitHub or Bitbucket, and nothing more. */
 export interface RepoProvider {
   id: ProviderId;
   label: string;
   /** Where an organisation admin installs the app, when the provider needs that (GitHub Apps). */
   installUrl?: string;
-  authorizationUrl(state: string): URL;
-  exchangeCode(code: string): Promise<Tokens>;
-  refresh(refreshToken: string): Promise<Tokens>;
+  /** Only when this machine has an app at the provider. */
+  oauth?: OAuthLogin;
+  /** Only when the provider has such tokens and we use them. */
+  personalToken?: PersonalTokenLogin;
   user(token: string): Promise<ProviderUser>;
   /** Repos the user can read, newest first. */
   repos(token: string): Promise<RepoInfo[]>;

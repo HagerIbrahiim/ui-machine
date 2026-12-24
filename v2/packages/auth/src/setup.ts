@@ -3,8 +3,9 @@ import { secretSetting } from '@uim/store';
 import type { Providers } from './access.ts';
 
 /**
- * GitHub and Bitbucket from the environment, each only when its client id and secret are set. The website
- * logs people in with them; the worker only refreshes tokens (the callback URL is then never used).
+ * GitHub, only when its app's client id and secret are set. Bitbucket always: people can log in with their own
+ * token, and also on Bitbucket's page when the client id and secret of an app are set. The website logs people
+ * in; the worker only refreshes tokens (the callback URL is then never used).
  */
 export function providersFromEnv(publicUrl: URL): Providers {
   const providers: Providers = {};
@@ -19,12 +20,11 @@ export function providersFromEnv(publicUrl: URL): Providers {
     });
   }
   const bb = { id: process.env.BITBUCKET_CLIENT_ID, secret: secretSetting('BITBUCKET_CLIENT_SECRET') };
-  if (bb.id && bb.secret) {
-    providers.bitbucket = bitbucketProvider({
-      clientId: bb.id,
-      clientSecret: bb.secret,
-      redirectUri: callback('bitbucket'),
-    });
-  }
+  providers.bitbucket = bitbucketProvider({
+    app:
+      bb.id && bb.secret
+        ? { clientId: bb.id, clientSecret: bb.secret, redirectUri: callback('bitbucket') }
+        : undefined,
+  });
   return providers;
 }

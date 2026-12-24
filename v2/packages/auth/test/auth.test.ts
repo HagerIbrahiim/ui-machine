@@ -10,6 +10,7 @@ import {
   deleteSession,
   disconnect,
   linkedAccounts,
+  loginWithPersonalToken,
   providerToken,
   validateSession,
 } from '@uim/auth';
@@ -31,7 +32,7 @@ describe.skipIf(!hasDb)('auth', async () => {
     return {
       id,
       login: async (current: number | null = null) =>
-        completeLogin(sql, keys, p, await p.exchangeCode(code), current),
+        completeLogin(sql, keys, p, await p.oauth.exchangeCode(code), current),
     };
   };
 
@@ -76,6 +77,77 @@ describe.skipIf(!hasDb)('auth', async () => {
         'bitbucket',
         'github',
       ]);
+    });
+
+    describe('with a personal token', () => {
+      const TOKEN = 'ATATT3xFfGF0_a-b=c.0123456789';
+      const withToken = () => {
+        const { bitbucket } = setup();
+        const id = `u${++n}`;
+        bitbucket.addUser({ id, username: `bb-${id}`, name: `Person ${id}`, avatarUrl: null });
+        bitbucket.tokens.set(TOKEN, id);
+        return { bitbucket, id };
+      };
+
+      it('logs in, forgives spaces from pasting, and never refreshes the token', async () => {
+        const { bitbucket } = withToken();
+        const { userId } = await loginWithPersonalToken(sql, keys, bitbucket, ` ${TOKEN}\r\n`, null);
+        expect(await providerToken(sql, keys, userId, bitbucket, 24 * 3600_000)).toBe(TOKEN);
+        const raw = JSON.stringify(await sql`SELECT * FROM accounts WHERE user_id = ${userId}`);
+        expect(raw).not.toContain(TOKEN);
+      });
+
+      it('opens the same user as the OAuth login of that account', async () => {
+        const { bitbucket, id } = withToken();
+        const before = await completeLogin(
+          sql,
+          keys,
+          bitbucket,
+          await bitbucket.oauth.exchangeCode(`code-${id}`),
+          null,
+        );
+        const after = await loginWithPersonalToken(sql, keys, bitbucket, TOKEN, null);
+        expect(after).toMatchObject({ userId: before.userId, created: false });
+      });
+
+      it('says what is wrong with a token, without repeating it', async () => {
+        const { bitbucket } = withToken();
+        const why = (token: string) =>
+          loginWithPersonalToken(sql, keys, bitbucket, token, null).then(
+            () => 'accepted',
+            (e: Error) => (e instanceof LoginRefused ? e.message : `other: ${e.message}`),
+          );
+        expect(await why('two words')).toMatch(/not a Bitbucket token/);
+        const unknown = await why(`${TOKEN}x`);
+        expect(unknown).toMatch(/refused this token/);
+        expect(unknown).not.toContain(TOKEN);
+        bitbucket.missing = ['read:user:bitbucket'];
+        expect(await why(TOKEN)).toMatch(/read:user:bitbucket/);
+      });
+
+      it('does not blame the token when the provider is down, or take one it has no use for', async () => {
+        const { bitbucket } = withToken();
+        bitbucket.down = true;
+        await expect(loginWithPersonalToken(sql, keys, bitbucket, TOKEN, null)).rejects.toThrow(
+          ProviderUnavailableError,
+        );
+        const { github } = setup();
+        await expect(loginWithPersonalToken(sql, keys, github, TOKEN, null)).rejects.toThrow(LoginRefused);
+      });
+
+      it('asks to connect again when an OAuth login ends and the app is gone', async () => {
+        const { bitbucket, id } = withToken();
+        const { userId } = await completeLogin(
+          sql,
+          keys,
+          bitbucket,
+          await bitbucket.oauth.exchangeCode(`code-${id}`),
+          null,
+        );
+        await sql`UPDATE accounts SET access_expires_at = now() WHERE user_id = ${userId}`;
+        const noApp = Object.create(bitbucket, { oauth: { value: undefined } }) as FakeProvider;
+        await expect(providerToken(sql, keys, userId, noApp)).rejects.toThrow(ProviderAuthError);
+      });
     });
 
     it('refuses an account that belongs to someone else', async () => {
@@ -146,8 +218,8 @@ describe.skipIf(!hasDb)('auth', async () => {
       const me = await person(bitbucket).login();
       await sql`UPDATE accounts SET access_expires_at = now() WHERE user_id = ${me.userId}`;
       let refreshes = 0;
-      const real = bitbucket.refresh.bind(bitbucket);
-      bitbucket.refresh = async (t: string) => {
+      const real = bitbucket.oauth.refresh.bind(bitbucket);
+      bitbucket.oauth.refresh = async (t: string) => {
         refreshes++;
         return real(t);
       };
@@ -209,8 +281,8 @@ describe.skipIf(!hasDb)('auth', async () => {
       await sql`UPDATE accounts SET access_expires_at = now() WHERE user_id = ${me.userId}`;
       bitbucket.tokens.clear();
       let refreshes = 0;
-      const real = bitbucket.refresh.bind(bitbucket);
-      bitbucket.refresh = async (t: string) => {
+      const real = bitbucket.oauth.refresh.bind(bitbucket);
+      bitbucket.oauth.refresh = async (t: string) => {
         refreshes++;
         return real(t);
       };
