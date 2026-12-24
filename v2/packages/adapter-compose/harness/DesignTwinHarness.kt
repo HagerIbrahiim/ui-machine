@@ -12,6 +12,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.isSpecified
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.LayoutInfo
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.ViewRootForTest
 import androidx.compose.ui.platform.testTag
@@ -120,8 +123,50 @@ abstract class DesignTwinHarness {
                 .put("screenshot", "$name.render.png")
                 .put("nodes", nodes)
                 .put("texts", texts)
+            allBoxes(harness.layoutInfo, origin, density, frame)?.let { dump.put("boxes", it) }
             File(outDir, "$name.raw.json").writeText(dump.toString(2))
         }
+    }
+
+    /**
+     * Every box Compose laid out, with or without a tag, so that an icon or a circle inside an app part can be found by its
+     * place. A layout only names its parent in public, so its children are read by reflection: null when this Compose
+     * version has no such method, and then only tagged layers and texts are measured.
+     */
+    private fun allBoxes(root: LayoutInfo, origin: Rect, density: Float, image: Bitmap): JSONArray? {
+        val children = root.javaClass.methods.firstOrNull {
+            it.name.startsWith("getChildren") && it.parameterCount == 0 && List::class.java.isAssignableFrom(it.returnType)
+        } ?: return null
+        val out = JSONArray()
+        val seen = mutableSetOf<List<Int>>()
+        fun add(at: LayoutCoordinates) {
+            if (!at.isAttached || at.size.width == 0) return
+            val place = at.positionInRoot()
+            val x = place.x - origin.left
+            val y = place.y - origin.top
+            // One layout has a box per modifier, and most are the same one.
+            if (!seen.add(listOf(x.roundToInt(), y.roundToInt(), at.size.width, at.size.height))) return
+            val sx = (x + 3 * density).roundToInt()
+            val sy = (y + at.size.height / 2f).roundToInt()
+            out.put(
+                JSONObject()
+                    .put("x", (x / density).toDouble())
+                    .put("y", (y / density).toDouble())
+                    .put("width", (at.size.width / density).toDouble())
+                    .put("height", (at.size.height / density).toDouble())
+                    .apply {
+                        if (sx in 0 until image.width && sy in 0 until image.height)
+                            put("bgSample", String.format("#%06x", image.getPixel(sx, sy) and 0xFFFFFF))
+                    },
+            )
+        }
+        fun walk(layout: LayoutInfo) {
+            if (!layout.isPlaced) return
+            layout.getModifierInfo().forEach { add(it.coordinates) }
+            add(layout.coordinates)
+            (children.invoke(layout) as List<*>).forEach { if (it is LayoutInfo) walk(it) }
+        }
+        return runCatching { walk(root) }.map { out }.getOrNull()
     }
 
     private fun findRoot(view: View): ViewRootForTest? {
@@ -188,6 +233,9 @@ abstract class DesignTwinHarness {
             json.put("textBox", JSONObject().put("x", dp(b.left - origin.left + inkStart)).put("w", dp(lineRight - lineLeft)))
             // The text's own full height. Bigger than the visible box = the box was forced shorter and letters can be cut.
             json.put("textHeight", dp(layout.multiParagraph.height))
+            // Letters may stand out of a line that is shorter than the font. They are cut only when the text itself had no
+            // room, or when something around it shows less than the whole text.
+            json.put("cut", layout.didOverflowHeight || b.height < node.size.height - 1)
         }
         return json
     }

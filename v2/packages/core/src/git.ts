@@ -86,6 +86,17 @@ export async function changedPaths(repoDir: string, base: string): Promise<strin
   return [...new Set([...tracked.split('\n'), ...untracked.split('\n')].filter(Boolean))].sort();
 }
 
+/** The files as they are now, to go back to with `restoreFiles`. Files the machine keeps out of commits are not in it. */
+export async function saveFiles(repoDir: string): Promise<string> {
+  await git(repoDir, ['add', '--all']);
+  return git(repoDir, ['write-tree']);
+}
+
+export async function restoreFiles(repoDir: string, tree: string): Promise<void> {
+  await git(repoDir, ['add', '--all']);
+  await git(repoDir, ['read-tree', '--reset', '-u', tree]);
+}
+
 /** Keeps machine files (design export, render test) out of every commit, without touching .gitignore. */
 export async function excludeLocally(repoDir: string, patterns: readonly string[]): Promise<void> {
   await appendFile(join(repoDir, '.git', 'info', 'exclude'), `\n# UI Machine\n${patterns.join('\n')}\n`);

@@ -238,8 +238,11 @@ export class DockerSandbox implements Sandbox {
 
     const modelArgs = o.agentModel ? ['--model', o.agentModel] : [];
 
+    let agentRuns = 0;
     async function runAgent(prompt: string): Promise<AgentResult> {
-      await writeFile(join(jobDir, 'prompt.md'), prompt);
+      // The screen can go back to be fixed: each run keeps its own files.
+      const run = ++agentRuns === 1 ? '' : `-${agentRuns}`;
+      await writeFile(join(jobDir, `prompt${run}.md`), prompt);
       const exec = await agentContainer.exec({
         Cmd: [
           'claude',
@@ -300,7 +303,7 @@ export class DockerSandbox implements Sandbox {
         stream.on('end', () => (clearTimeout(timer), resolve(false)));
       });
       if (buffered) lines.push(o.mask(buffered));
-      await writeFile(join(jobDir, 'claude.jsonl'), lines.join('\n'));
+      await writeFile(join(jobDir, `claude${run}.jsonl`), lines.join('\n'));
       if (timedOut) {
         await agentContainer.kill().catch(() => undefined);
         return {

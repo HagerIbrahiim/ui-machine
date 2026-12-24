@@ -2,10 +2,11 @@ import { join } from 'node:path';
 import { loadProjectSettings, type ProjectSettings } from './config.ts';
 import { CancelledError, StopError, UsageLimitError } from './errors.ts';
 import { forbiddenChanges } from './forbidden.ts';
+import { faultsOf } from './gate.ts';
 import { figmaFileKey, guessLocale, slug, validateFrames } from './frames.ts';
-import { addsClaudeLogin, changedPaths, cloneBranch, excludeLocally, git, pushFilesToBranch } from './git.ts';
+import { addsClaudeLogin, changedPaths, cloneBranch, excludeLocally, git, pushFilesToBranch, restoreFiles, saveFiles } from './git.ts';
 import type { Logger } from './logger.ts';
-import { buildPrompt } from './prompt.ts';
+import { buildFixPrompt, buildPrompt } from './prompt.ts';
 import { pullRequestBody, renderText } from './report.ts';
 import { restoreScratch, snapshotScratch } from './scratch.ts';
 import { findProjectSkills } from './skills.ts';
@@ -45,6 +46,11 @@ export interface RunnerDeps {
 }
 
 const MAX_TRIES_NOTE = 'up to 8 tries';
+const count = (faults: readonly string[]) => (faults.length === 1 ? '1 fault' : `${faults.length} faults`);
+/** How often a screen with faults is sent back to be fixed. */
+const MAX_FIX_ROUNDS = 2;
+/** No new round after this: the job's own time limit would throw the whole screen away. */
+const FIX_UNTIL_MINUTES = 50;
 
 /**
  * One job, start to end: clone → design → first build → Claude → final check → branch + PR.
@@ -173,17 +179,16 @@ export async function runJob(req: JobRequest, deps: RunnerDeps): Promise<JobResu
       ...(settings.config.forbidden ?? []),
     ];
     step(`Claude is writing the UI (${MAX_TRIES_NOTE})`);
-    const agent = await boxes.runAgent(
-      buildPrompt({
-        screenName: req.screenName,
-        notes: req.notes,
-        project,
-        settings,
-        skills,
-        stackInstructions: adapter.agentInstructions(project),
-        forbidden,
-      }),
-    );
+    const prompt = buildPrompt({
+      screenName: req.screenName,
+      notes: req.notes,
+      project,
+      settings,
+      skills,
+      stackInstructions: adapter.agentInstructions(project),
+      forbidden,
+    });
+    const agent = await boxes.runAgent(prompt);
     costUsd = agent.costUsd;
     decisions = agent.finalMessage;
     if (agent.loginRefused) {
@@ -198,35 +203,68 @@ export async function runJob(req: JobRequest, deps: RunnerDeps): Promise<JobResu
         `Claude stopped: ${agent.finalMessage.replace(/^\s*STOPPED:\s*/i, '').split('\n')[0]}`,
       );
     }
-    const changed = await changedPaths(repoDir, baseSha);
-    if (changed.length === 0) throw new StopError(`Claude changed nothing (exit code ${agent.exitCode}).`);
+    if ((await changedPaths(repoDir, baseSha)).length === 0) throw new StopError(`Claude changed nothing (exit code ${agent.exitCode}).`);
 
     // 6. Measured again, without Claude, on the design data and measuring files the machine wrote.
-    step('checking the result again without Claude');
-    const restored = await restoreScratch(
-      repoDir,
-      adapter.scratchPaths,
-      scratch,
-      adapter.agentEditable,
-      adapter.checkAgentEdit?.bind(adapter),
-    );
-    if (restored.refused) throw new StopError(restored.refused);
-    if (restored.putBack.length > 0) {
-      log.step(
-        `WARNING: Claude changed the machine's measuring files; they were put back before the check: ${restored.putBack.join(', ')}`,
+    const running = boxes;
+    const check = async () => {
+      step('checking the result again without Claude');
+      const restored = await restoreScratch(
+        repoDir,
+        adapter.scratchPaths,
+        scratch,
+        adapter.agentEditable,
+        adapter.checkAgentEdit?.bind(adapter),
       );
-    }
-    const final = await boxes.render();
+      if (restored.refused) throw new StopError(restored.refused);
+      if (restored.putBack.length > 0) {
+        log.step(
+          `WARNING: Claude changed the machine's measuring files; they were put back before the check: ${restored.putBack.join(', ')}`,
+        );
+      }
+      return running.render();
+    };
+    let final = await check();
     if (!final.ok) {
       log.info(final.log);
       throw new StopError(`the final check failed (${final.kind}).`);
     }
+
+    // 7. A screen with faults goes back to be fixed, by a Claude that did not write it.
+    let faults = faultsOf(final.states, final.review);
+    for (let round = 1; faults.length > 0 && round <= MAX_FIX_ROUNDS && minutes() < FIX_UNTIL_MINUTES; round++) {
+      log.info(renderText(final, 'out'));
+      step(`Claude is writing the UI: fixing ${count(faults)} (round ${round} of ${MAX_FIX_ROUNDS})`);
+      const good = await saveFiles(repoDir);
+      const goodScratch = await snapshotScratch(repoDir, adapter.scratchPaths);
+      const fixer = await boxes.runAgent(buildFixPrompt(prompt, faults, decisions));
+      if (fixer.costUsd !== null) costUsd = (costUsd ?? 0) + fixer.costUsd;
+      const ended = fixer.usageLimited || fixer.loginRefused || /^\s*STOPPED:/i.test(fixer.finalMessage);
+      const next = await check();
+      const left = next.ok ? faultsOf(next.states, next.review) : null;
+      if (next.ok && left && left.length <= faults.length) {
+        final = next;
+        faults = left;
+        if (!ended) decisions = fixer.finalMessage;
+      } else {
+        // The round made it worse. Its pictures are drawn over the good ones, so draw those again.
+        log.step(`the fix made it worse (${left ? `${count(left)}` : 'it does not build'}): going back`);
+        await restoreFiles(repoDir, good);
+        // The samples and the theme of the measuring go with the code they were written for.
+        await restoreScratch(repoDir, adapter.scratchPaths, goodScratch);
+        const again = await check();
+        if (!again.ok) throw new StopError(`the final check failed (${again.kind}).`);
+        final = again;
+      }
+      if (ended) break;
+    }
+    const changed = await changedPaths(repoDir, baseSha);
     states = final.states;
     log.info(renderText(final, 'out'));
     const warnings = (await adapter.warnings?.(project)) ?? [];
     for (const w of warnings) log.step(`WARNING: ${w}`);
 
-    // 7. Nothing forbidden, then branch, pictures and PR.
+    // 8. Nothing forbidden, then branch, pictures and PR.
     const bad = forbiddenChanges(changed, forbidden);
     if (bad.length > 0)
       throw new StopError(`the change touches files the machine must not change: ${bad.join(', ')}`);
@@ -260,14 +298,17 @@ export async function runJob(req: JobRequest, deps: RunnerDeps): Promise<JobResu
         message: `Report pictures: ${req.screenName} (${req.id})`,
       });
     }
-    const result = states.every((s) => s.verdict === 'pass')
-      ? '✅ matches Figma'
-      : '⚠️ built, differences left';
+    const result =
+      faults.length > 0
+        ? `❌ not finished, ${count(faults)} left`
+        : states.every((s) => s.verdict === 'pass')
+          ? '✅ matches Figma'
+          : '✅ built, only small differences left';
     const pr = await deps.git.openPullRequest({
       repo: req.repo,
       source: branch,
       target: into,
-      title: `UI: ${req.screenName}`,
+      title: `${faults.length > 0 ? '[Not finished] ' : ''}UI: ${req.screenName}`,
       body: pullRequestBody({
         screenName: req.screenName,
         figmaUrl: req.figmaUrl,
@@ -279,9 +320,15 @@ export async function runJob(req: JobRequest, deps: RunnerDeps): Promise<JobResu
         costUsd,
         warnings,
         review: final.review,
+        faults,
       }),
     });
     log.step(`pull request ready: ${pr.url}`);
+    if (faults.length > 0) {
+      const reason = `not finished: ${count(faults)} left after fixing. First: ${faults[0]}`;
+      log.step(`STOPPED: ${reason}`);
+      return { status: 'stopped', reason, branch, prUrl: pr.url, states, decisions, costUsd, minutes: minutes() };
+    }
     return { status: 'done', branch, prUrl: pr.url, states, decisions, costUsd, minutes: minutes() };
   } catch (e) {
     // Whatever failed while the job was being cancelled failed because of the cancel.

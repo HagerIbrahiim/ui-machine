@@ -14,6 +14,8 @@ export interface ReportInput {
   warnings?: string[];
   /** What the code check still finds in the new code. */
   review?: string[];
+  /** Why the screen is not finished. Empty when it is. */
+  faults?: string[];
 }
 
 function overall(states: StateMeasure[]): string {
@@ -25,6 +27,15 @@ function overall(states: StateMeasure[]): string {
 /** The pull request description: pictures and the script's own measurements, not Claude's word. */
 export function pullRequestBody(r: ReportInput): string {
   const lines: string[] = [
+    ...(r.faults?.length
+      ? [
+          '> [!CAUTION]',
+          '> **Not finished: do not merge.** The machine sent it back to be fixed, and this is still wrong:',
+          ...r.faults.slice(0, 15).map((f) => `> - ${f}`),
+          ...(r.faults.length > 15 ? [`> - and ${r.faults.length - 15} more`] : []),
+          '',
+        ]
+      : []),
     ...(r.warnings ?? []).flatMap((w) => ['> [!WARNING]', `> ${w}`, '']),
     `**Result:** ${r.result} (${overall(r.states)})`,
     '',
@@ -35,6 +46,8 @@ export function pullRequestBody(r: ReportInput): string {
   for (const s of r.states) {
     lines.push(`## State: ${s.state} ${s.verdict === 'pass' ? '✅' : '⚠️'}`, '', s.headline, '');
     if (s.sideBySidePng) lines.push(`![${s.state}: Figma and app](${r.pictureUrl(s.sideBySidePng)})`, '');
+    if (s.notMeasured?.length)
+      lines.push(`Not measured, look at these in the picture: ${s.notMeasured.join(', ')}`, '');
     const shown = s.deltas.filter((d) => d.severity !== 'low');
     if (shown.length > 0) {
       lines.push(
@@ -81,7 +94,8 @@ export function renderSummary(states: StateMeasure[], outDir: string): string {
             `\n  - [${d.severity}] ${d.nodeId} "${d.name ?? ''}" ${d.field}: figma ${JSON.stringify(d.expected)} | app ${JSON.stringify(d.actual)}`,
         )
         .join('');
-      return head + pic + deltas;
+      const blind = s.notMeasured?.length ? `\n  not measured, compare in the picture: ${s.notMeasured.join(', ')}` : '';
+      return head + pic + deltas + blind;
     })
     .join('\n');
 }

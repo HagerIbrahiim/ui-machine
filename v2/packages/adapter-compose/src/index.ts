@@ -67,11 +67,9 @@ export const composeAdapter: Adapter = {
   Add one sample composable per state with the Figma texts as sample data, and one @Preview per state.
   Labels that never change go in string resources like the rest of the app.
 - Put \`Modifier.testTag("<figma node id>")\` on every layer listed in ${AGENT_OUT_DIR}/verify/*.expected.json (written by the first build), icons
-  included, so it can be measured. Not on what the phone draws (status bar, home bar): that is never built. An app component you reuse gets the tag of
-  its outermost layer only. Its texts are then found by their words and measured like all others, so the sample needs exactly Figma's
-  texts. A difference inside it counts: fix it with a parameter of the component. Its icons and pictures are not measured: compare each
-  one with the design in the picture (size, side, ring, badge). Keep the ids together in one internal object in its own file. The tag goes before padding
-  for a frame's outer size. If padding squeezes an icon below its Figma size, centre it without that padding.
+  included, so it can be measured. Not on what the phone draws (status bar, home bar): that is never built. An app part you reuse gets the tag of
+  its outermost layer only: what is inside it is found by its words and its place, so the sample needs exactly Figma's texts. Keep the ids
+  together in one internal object in its own file. The tag goes before padding for a frame's outer size.
 - In ${RENDER_DIR}/UiRenderTest.kt change only the lines marked CALL (and add their imports): each one calls
   the sample of its state.
 - In ${RENDER_DIR}/ProjectTheme.kt replace the body with the app's own theme, set up exactly as the app sets
@@ -94,7 +92,7 @@ export const composeAdapter: Adapter = {
      used there, add the line \`// ${NO_THEME_MARK} <why>\` to ProjectTheme.kt (the PR then shows a warning).
   Do not wrap the samples in a theme yourself. Only if the app truly has no theme, leave the plain body and say so.
 - Two lists made from the app's code: ${RENDER_DIR}/app-names.md has what this screen's colours, sizes, corners and
-  text sizes are called in the app; ${RENDER_DIR}/app-components.md has every composable to reuse.
+  text sizes are called in the app, and the files where a missing one is added; ${RENDER_DIR}/app-components.md has every composable to reuse.
 - ${project.locale === 'ar' || project.locale === 'iw' ? 'The layout is right-to-left. In RTL, `Start` is the right side. Figma lists children left to right.' : 'Use the layout direction of the locale the render test sets.'}
 
 ${composeRules()}`;

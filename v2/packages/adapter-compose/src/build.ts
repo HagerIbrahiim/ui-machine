@@ -29,8 +29,9 @@ import {
   type ScreenNode,
 } from './raw-to-measured.ts';
 import { appHasFonts } from './app-fonts.ts';
+import { matchPlaces, placeDeltas, visibleLayers } from './match-places.ts';
 import { matchTexts, textDeltas } from './match-texts.ts';
-import { appNames, type AppSize } from './app-names.ts';
+import { appNames, evenSize, type AppNames } from './app-names.ts';
 import { findAppTheme, themeProblem, type AppTheme } from './app-theme.ts';
 import { codeFindings } from './code-check.ts';
 import { RENDER_DIR, type RenderJob } from './render-files.ts';
@@ -59,8 +60,10 @@ export const LINE_HEIGHT_TIP =
   'A text is taller than the line height Figma gives it, because a font can be taller than its line. For these texts ' +
   '(not for texts whose line height is `auto` in Figma) set `lineHeight` together with ' +
   '`lineHeightStyle = LineHeightStyle(LineHeightStyle.Alignment.Center, LineHeightStyle.Trim.Both, ' +
-  "LineHeightStyle.Mode.Tight)`. If the repo's Compose has no `Mode.Tight` (it came with Compose BOM 2026.05), do " +
-  'not work around it: say under "Decisions to review" that the base branch needs a newer Compose.';
+  "LineHeightStyle.Mode.Tight)`, once, in the app's text styles. If the repo's Compose has no `Mode.Tight` (it came with Compose " +
+  'BOM 2026.05), no line style makes a line shorter than its font. Then write one shared text part that reports the height ' +
+  '`lineCount × lineHeight` with `Modifier.layout` and centres the letters in it (measure with no maximum height, so nothing ' +
+  'is cut and longer texts still grow), and use it for these texts.';
 
 const RENDER_TEST = 'uimachine.render.UiRenderTest';
 
@@ -115,7 +118,7 @@ export function composeBuildRunner(o: ComposeBuildOptions = {}): BuildRunner {
   let testTask: string | null = null;
   let hasFonts: boolean | undefined;
   /** The app's code before Claude, and its names for sizes. Taken at the first build. */
-  let before: { files: Map<string, string>; names: { sizes: AppSize[]; shapes: AppSize[] } } | null = null;
+  let before: { files: Map<string, string>; names: AppNames } | null = null;
 
   const env = (extra: Record<string, string> = {}): NodeJS.ProcessEnv => ({ ...process.env, ...extra });
 
@@ -264,23 +267,29 @@ export function composeBuildRunner(o: ComposeBuildOptions = {}): BuildRunner {
 
     hasFonts ??= await appHasFonts(repo);
     // Checks the compare tool does not make.
-    const own = [...iconSizeDeltas(screen, raw), ...textDeltas(screen, raw), ...textFitDeltas(raw), ...fontDeltas(screen, raw, hasFonts)];
-    const deltas = [...(report.deltas ?? []), ...own];
-    const pass = report.verdict === 'pass' && !own.some((d) => d.severity === 'high');
+    const own = [...iconSizeDeltas(screen, raw), ...placeDeltas(screen, raw), ...textDeltas(screen, raw), ...textFitDeltas(raw), ...fontDeltas(screen, raw, hasFonts)];
+    const deltas = withEvenSizes(screen, [...(report.deltas ?? []), ...own]);
+    const seen = new Set(raw.nodes.map((n) => n.nodeId));
+    const layers = visibleLayers(screen);
+    const blind = layers.filter((n) => !seen.has(n.id)).map((n) => `"${n.name ?? n.type ?? 'layer'}" (${n.id})`);
+    const pass = report.verdict === 'pass' && !deltas.some((d) => d.severity === 'high');
     return {
       state: s.state,
       nodeId: s.nodeId,
       verdict: pass ? 'pass' : 'fail',
       headline: report.headline ?? `${deltas.length} differences`,
       deltas,
+      notMeasured: blind,
+      // An older harness cannot find what has no tag, so its share says nothing.
+      ...(raw.boxes ? { layers: layers.length } : {}),
       renderPng: `${s.key}/app.png`,
       sideBySidePng: `${s.key}/side-by-side.png`,
     };
   }
 
-  /** What the harness measured, with the texts inside reused components found by their words. */
+  /** What the harness measured, with what is inside reused components found by its words and its place. */
   async function drawnLayers(s: RenderJob['states'][number], screen: Screen): Promise<RawDump> {
-    return matchTexts(screen, await readJson<RawDump>(join(out, 'raw', `${s.key}.raw.json`)));
+    return matchPlaces(screen, matchTexts(screen, await readJson<RawDump>(join(out, 'raw', `${s.key}.raw.json`))));
   }
 
   async function firstBuild(): Promise<RenderOutcome> {
@@ -378,3 +387,30 @@ export function composeBuildRunner(o: ComposeBuildOptions = {}): BuildRunner {
 }
 
 class CompareError extends Error {}
+
+const PLACE = new Set(['x', 'y', 'y (middle)', 'width', 'height', 'gap', 'padding']);
+/** What the compare tool lets pass for a size anyway. */
+const SIZE_TOLERANCE = 1;
+const MAX_ROUNDING = 6;
+
+/**
+ * Sizes in the app are even, so a design with odd gaps comes out a little longer. A difference that small is the
+ * rounding and not a fault: it stays in the report as low.
+ */
+export function withEvenSizes(screen: Screen, deltas: Delta[]): Delta[] {
+  let rounded = 0;
+  const walk = (n: ScreenNode & { layout?: { gap?: unknown; padding?: unknown } }): void => {
+    if (n.hidden) return;
+    for (const v of [n.layout?.gap, n.layout?.padding].flat(2))
+      if (typeof v === 'number' && v > 1) rounded += Math.abs(evenSize(v) - v);
+    n.children?.forEach(walk);
+  };
+  screen.nodes.forEach(walk);
+  if (rounded === 0) return deltas;
+  const room = Math.min(rounded, MAX_ROUNDING) + SIZE_TOLERANCE;
+  return deltas.map((d) =>
+    PLACE.has(d.field) && typeof d.expected === 'number' && typeof d.actual === 'number' && Math.abs(d.expected - d.actual) <= room
+      ? { ...d, severity: 'low' }
+      : d,
+  );
+}

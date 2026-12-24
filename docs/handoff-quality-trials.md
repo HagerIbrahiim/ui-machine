@@ -31,26 +31,11 @@ Do not repair the screen by hand: the next screen would have the same fault.
 | 13 | First build took about an hour | Android build-tools are inside the image now | Seen (64 min → 8 min) |
 | 14 | A reused component was not measured inside, so its text lines stayed too tall and pushed the buttons out | Its texts are found by their words and measured (`src/match-texts.ts`) | Measured again on trial 3's own code: Gold went from 0 to 9 high differences. **Not seen in a new job yet** |
 
-## The rules: four principles
+## The rules: five
 
-The full text is in `v2/packages/adapter-compose/rules/compose.md`. In short:
-
-1. **The screen is part of an app that already exists.** How does the app do this today?
-2. **Figma shows one moment of a living screen.** What changes for another user, language or phone?
-3. **Someone will change this code later.** Is each thing easy to find, and in one place?
-4. **Everything visible in the design is built.** Is anything in the picture missing from mine?
-
-### Where a new rule goes
-
-Do not add every lesson to `compose.md`. Each line there takes attention from the others.
-
-| Kind of rule | Place |
-|---|---|
-| Clear yes or no | `v2/packages/adapter-compose/src/code-check.ts` |
-| A fact in the app's code | `src/app-names.ts`, `src/app-components.ts` (read for every job) |
-| Needs judgement | One of the four principles in `rules/compose.md` |
-| Needed only sometimes | A tip that `render` prints |
-| About one team | That team's repo: `.claude/skills`, `.ui-machine/` |
+They, where a new line goes, and what happened to every older rule are in [rules-map.md](rules-map.md). The machine decides
+when a screen is finished (`v2/packages/core/src/gate.ts`): real faults go back to a second Claude, at most twice, and a screen
+that still has some ends as "not finished".
 
 Mobil Care's own rules are in `.ui-machine/` on its branch `ui/compose-upgrade`.
 
@@ -130,7 +115,7 @@ Good screens to try next, one of each:
 - [ ] Changes to shared files are small and keep other screens the same
 - [ ] A preview for each state
 
-**Then**, for each fault: find why UI Machine allowed it, choose the place from "Where a new rule goes", fix it there with a
+**Then**, for each fault: find why UI Machine allowed it, choose the place from [rules-map.md](rules-map.md), fix it there with a
 test, and note it in the log below.
 
 ## Trial log

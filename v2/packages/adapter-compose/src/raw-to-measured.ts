@@ -9,8 +9,8 @@ import { createHash } from 'node:crypto';
 export interface RawNode {
   /** The Figma id in the layer's testTag. Empty for a text without a tag. */
   nodeId: string;
-  /** Set when the layer was found by its words, not by its tag. */
-  matchedBy?: 'text';
+  /** Set when the layer was found by its words or its place, not by its tag. */
+  matchedBy?: 'text' | 'place';
   x: number;
   y: number;
   width: number;
@@ -32,6 +32,16 @@ export interface RawNode {
   textBox?: { x: number; w: number };
   /** Full height of the laid-out text, before any parent cuts it. */
   textHeight?: number;
+  /** Letters are really cut off. Missing in older dumps. */
+  cut?: boolean;
+}
+
+export interface RawBox {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  bgSample?: string;
 }
 
 export interface RawDump {
@@ -42,6 +52,8 @@ export interface RawDump {
   nodes: RawNode[];
   /** Texts without a tag. Missing in older dumps. */
   texts?: RawNode[];
+  /** Every box Compose laid out, also those without a tag, parents before children. Missing in older dumps. */
+  boxes?: RawBox[];
 }
 
 interface ExpectedNode {
@@ -100,13 +112,21 @@ function argbToRgb(h: string): string {
   return rgb(s.length === 8 ? s.slice(2) : s);
 }
 
+/** Design Twin's measured.json. */
+export interface Measured extends Record<string, unknown> {
+  measuredAt: string;
+  viewport: string;
+  nodes: Array<{ nodeId: string; matchedBy: string; styles: Record<string, unknown>; unmeasured: Record<string, string> }>;
+  notMeasured: Array<{ nodeId: string; why: string }>;
+}
+
 export function rawToMeasured(opts: {
   expected: Expected;
   expectedBytes: Buffer;
   screen: Screen;
   raw: RawDump;
   now?: Date;
-}): Record<string, unknown> {
+}): Measured {
   const { expected, screen, raw } = opts;
   const byTag = new Map(raw.nodes.map((n) => [n.nodeId, n]));
   const chrome = new Set<string>();
@@ -156,13 +176,8 @@ export function rawToMeasured(opts: {
     return rgb(rn.bgSample!);
   };
 
-  const nodes: Array<{
-    nodeId: string;
-    matchedBy: string;
-    styles: Record<string, unknown>;
-    unmeasured: Record<string, string>;
-  }> = [];
-  const notMeasured: Array<{ nodeId: string; why: string }> = [];
+  const nodes: Measured['nodes'] = [];
+  const notMeasured: Measured['notMeasured'] = [];
 
   for (const e of expected.nodes) {
     const rn = byTag.get(e.nodeId);
@@ -171,7 +186,7 @@ export function rawToMeasured(opts: {
         nodeId: e.nodeId,
         why: chrome.has(e.nodeId)
           ? 'drawn by the phone, not by the app'
-          : 'untagged: no element carries a tag for this layer',
+          : 'not found: no tag, and nothing drawn at its place',
       });
       continue;
     }
@@ -310,6 +325,10 @@ export interface OwnDelta {
   actual: unknown;
 }
 
+/** A wide icon in a square box is drawn at its own shape: only its longest side tells its size. */
+const fits = (got: RawNode, want: { w: number; h: number }, room: number): boolean =>
+  got.matchedBy === 'place' && Math.abs(Math.max(got.width, got.height) - Math.max(want.w, want.h)) <= room;
+
 /** The comparison tool does not compare icon sizes, so the adapter does. */
 export function iconSizeDeltas(
   screen: Screen,
@@ -322,8 +341,11 @@ export function iconSizeDeltas(
     if (n.asset && n.box) {
       const got = byTag.get(n.id);
       const want = `${n.box.w} x ${n.box.h}`;
+      // An icon inside an app part often sits in a box of its own size, with empty room around the drawing.
+      const room = got?.matchedBy === 'place' ? 4 : 1;
       if (!got) {
-        out.push({
+        // With every drawn box known, `placeDeltas` says whether it is there.
+        if (!raw.boxes) out.push({
           severity: 'medium',
           nodeId: n.id,
           name: n.name,
@@ -331,7 +353,7 @@ export function iconSizeDeltas(
           expected: want,
           actual: 'not measured: compare it with the design in the picture',
         });
-      } else if (Math.abs(got.width - n.box.w) > 1 || Math.abs(got.height - n.box.h) > 1) {
+      } else if (Math.max(Math.abs(got.width - n.box.w), Math.abs(got.height - n.box.h)) > room && !fits(got, n.box, room)) {
         out.push({
           severity: 'high',
           nodeId: n.id,
@@ -354,7 +376,7 @@ export function iconSizeDeltas(
  */
 export function textFitDeltas(raw: RawDump): OwnDelta[] {
   return raw.nodes
-    .filter((n) => n.visible !== false && n.textHeight !== undefined && n.textHeight > n.height + 1)
+    .filter((n) => n.visible !== false && n.cut !== false && n.textHeight !== undefined && n.textHeight > n.height + 1)
     .map((n) => ({
       severity: 'high' as const,
       nodeId: n.nodeId,

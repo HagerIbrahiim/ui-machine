@@ -54,6 +54,23 @@ const WEIGHTS: Record<string, number> = {
   Black: 900,
 };
 
+/** The files where the app keeps each kind of value: a missing one is added there. */
+export function themeFiles(names: Partial<AppNames>): Record<'colors' | 'sizes' | 'textStyles', string[]> {
+  const files = (xs: ReadonlyArray<{ file: string }> = [], min = 1): string[] => {
+    const count = new Map<string, number>();
+    for (const { file } of xs) if (file.endsWith('.kt')) count.set(file, (count.get(file) ?? 0) + 1);
+    return [...count].filter(([, n]) => n >= min).sort((a, b) => b[1] - a[1]).map(([f]) => f);
+  };
+  // One colour in a screen's file does not make that file a list of colours.
+  return { colors: files(names.colors, 3), sizes: files([...(names.sizes ?? []), ...(names.shapes ?? [])]), textStyles: files(names.textStyles) };
+}
+
+/** A radius this big only means "round ends". */
+const PILL = 500;
+
+/** Sizes in the app are even: the nearest even number, up when it is in the middle. A line of 1 stays. */
+export const evenSize = (v: number): number => (v <= 1 ? v : Math.max(2, Math.floor((v + 1) / 2) * 2));
+
 export function appNames(sources: readonly SourceFile[]): AppNames {
   const sizes: AppSize[] = [];
   const shapes: AppSize[] = [];
@@ -148,13 +165,21 @@ export function appNamesMarkdown(names: AppNames, values: ScreenValues): string 
       const same = names.colors.filter((c) => c.hex === hex);
       if (same.length > 0) return [hex, same.slice(0, MAX_NAMES).map((c) => `\`${c.name}\` (${c.file})`).join(', ')];
       const near = closestColor(hex, names.colors);
-      return [hex, `no name${near ? `; close, but not the same: \`${near.name}\` ${near.hex}` : ''}`];
+      return [hex, `no name: add one${near ? `; close, but not the same: \`${near.name}\` ${near.hex}` : ''}`];
     }),
   );
   const sizeRows = (vs: Set<number>, from: AppSize[]) =>
-    sorted(vs).map((n) => [String(n), list(from.filter((s) => s.value === n).map((s) => s.name)) || 'no name']);
+    sorted(vs).map((figma) => {
+      const n = evenSize(figma);
+      const found = list(from.filter((s) => s.value === n).map((s) => s.name)) || 'no name: add one';
+      return [String(figma), n === figma ? found : `${n} (sizes are even): ${found}`];
+    });
   table('Gaps, paddings and icon sizes (dp)', sizeRows(values.sizes, names.sizes));
-  table('Corner radius (dp)', sizeRows(values.radii, names.shapes));
+  const pill = [...values.radii].filter((r) => r >= PILL);
+  table('Corner radius (dp)', [
+    ...sizeRows(new Set([...values.radii].filter((r) => r < PILL)), names.shapes),
+    ...pill.map((r) => [String(r), 'round ends: `CircleShape`']),
+  ]);
   table(
     'Text (size/weight)',
     [...values.fonts].sort((a, b) => parseFloat(a) - parseFloat(b)).map((f) => {
@@ -168,8 +193,16 @@ export function appNamesMarkdown(names: AppNames, values: ScreenValues): string 
       return [f, near ? `no style; closest: \`${show(near)}\`` : 'no name'];
     }),
   );
-  const files = [...new Set([...names.sizes, ...names.shapes, ...names.textStyles].map((x) => x.file))];
-  if (files.length > 0) out.push('', 'Sizes, corners and text styles are defined in:', ...files.map((f) => `- ${f}`));
+  const files = themeFiles(names);
+  const kinds = [['Colours', files.colors], ['Sizes and corners', files.sizes], ['Text styles', files.textStyles]] as const;
+  if (kinds.some(([, f]) => f.length > 0))
+    out.push(
+      '',
+      '## Where a missing name is added',
+      '',
+      'Of each kind, the file this module can see and that is closest to the feature.',
+      ...kinds.filter(([, f]) => f.length > 0).map(([what, f]) => `- ${what}: ${f.join(', ')}`),
+    );
   return out.join('\n') + '\n';
 }
 

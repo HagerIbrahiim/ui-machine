@@ -5,6 +5,7 @@ export * from './logger.ts';
 export * from './config.ts';
 export * from './frames.ts';
 export * from './forbidden.ts';
+export * from './gate.ts';
 export * from './git.ts';
 export * from './prompt.ts';
 export * from './report.ts';

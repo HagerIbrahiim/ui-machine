@@ -12,13 +12,14 @@ import {
   usesCompose,
   writeRenderFiles,
 } from '@uim/adapter-compose';
-import { composeBuildRunner, gradleErrors, newestJava, pickTestTask } from '@uim/adapter-compose/build';
+import { composeBuildRunner, gradleErrors, newestJava, pickTestTask, withEvenSizes } from '@uim/adapter-compose/build';
 import { builtPhoneChrome, fontDeltas, iconSizeDeltas, rawToMeasured, textFitDeltas } from '../src/raw-to-measured.ts';
+import { designPlaces, matchPlaces, placeDeltas } from '../src/match-places.ts';
 import { matchTexts, textDeltas } from '../src/match-texts.ts';
 import { appHasFonts } from '../src/app-fonts.ts';
 import { appColors } from '../src/app-colors.ts';
 import { appComponents } from '../src/app-components.ts';
-import { appNames, appNamesMarkdown, screenValues } from '../src/app-names.ts';
+import { appNames, appNamesMarkdown, evenSize, screenValues } from '../src/app-names.ts';
 import { codeFindings } from '../src/code-check.ts';
 import { readSources, type SourceFile } from '../src/sources.ts';
 import { findAppTheme, themeProblem } from '../src/app-theme.ts';
@@ -352,12 +353,17 @@ describe('texts inside a component the app already has', () => {
     expect(textDeltas(s, raw)).toEqual([]);
   });
 
+  it('are a fault from the point where everybody sees that they are too low', () => {
+    const s = screen(layer('1:2', 'Name', 64));
+    expect([5, 7, 14].map((down) => check(s, dump([drawn('Name', 64 + down)])).map((d) => d.severity))).toEqual([[], ['medium'], ['high']]);
+  });
+
   it('are high when their line is taller than in Figma, and say when that pushed the others down', () => {
     const s = screen(layer('1:2', 'Name', 64), layer('1:3', 'Points', 100), layer('1:4', 'Redeem', 290));
     expect(check(s, dump([drawn('Name', 64, 30.2), drawn('Points', 113), drawn('Redeem', 340)]))).toMatchObject([
       { severity: 'high', nodeId: '1:2', field: 'height', expected: 24, actual: 30.2 },
-      { severity: 'medium', nodeId: '1:3', field: 'y (middle)', expected: 112, actual: 125 },
-      { severity: 'medium', nodeId: '1:4', field: 'y (middle)' },
+      { severity: 'high', nodeId: '1:3', field: 'y (middle)', expected: 112, actual: 125 },
+      { severity: 'high', nodeId: '1:4', field: 'y (middle)' },
     ]);
   });
 
@@ -384,7 +390,7 @@ describe('texts inside a component the app already has', () => {
 
   it('are named when the words are not on the screen; an older dump says nothing', () => {
     const s = screen(layer('1:2', '1230 points', 64), { ...layer('1:3', 'Hidden', 90), hidden: true });
-    expect(check(s, dump([drawn('1,231 points', 64)]))).toMatchObject([{ severity: 'medium', nodeId: '1:2', field: 'text' }]);
+    expect(check(s, dump([drawn('1,231 points', 64)]))).toMatchObject([{ severity: 'high', nodeId: '1:2', field: 'text' }]);
     expect(check(s, { ...dump([]), texts: undefined })).toEqual([]);
   });
 });
@@ -429,7 +435,7 @@ describe('Compose rules', () => {
       repoDir: '/r', module: 'app', locale: 'ar', testTask: null, theme: null, frames: [],
     });
     expect(told).toContain(rules);
-    expect(rules).toMatch(/Every text starts from a style of the app's theme/);
+    for (const n of [1, 2, 3, 4]) expect(rules).toMatch(new RegExp(`^## ${n}\\. `, 'm'));
     expect(rules).not.toMatch(/mobil|trianglz|univers|emprint/i);
     expect(rules).not.toContain('<!--');
   });
@@ -768,9 +774,9 @@ val Base.dot: Dp get() = 4.dp`,
       ]),
     );
     expect(md).toContain('| #0045A1 | `Brand` (theme/Color.kt) |');
-    expect(md).toContain('| #0C479D | no name; close, but not the same: `Brand` #0045A1 |');
+    expect(md).toContain('| #0C479D | no name: add one; close, but not the same: `Brand` #0045A1 |');
     expect(md).toContain('| 16 | `gapLarge` |');
-    expect(md).toContain('| 7 | no name |');
+    expect(md).toContain('| 7 | 8 (sizes are even): `gapSmall` |');
     expect(md).toContain('| 24 | `iconMedium` |');
     expect(md).toContain('| 16 | `mid` |');
     expect(md).toContain('| 14/600 | same size, other weight: `body2 14/400` |');
@@ -817,9 +823,9 @@ describe('codeFindings', () => {
         '}',
       ].join('\n'),
       undefined,
-      { avoid: [{ text: 'painterResource(', use: 'use ImageFromRes' }], sizes: [{ value: 16, name: 'gapLarge', file: 'D.kt' }] },
+      { avoid: [{ text: 'painterResource(', use: 'use ImageFromRes' }], sizes: [{ value: 16, name: 'gapLarge', file: 'D.kt' }], shapes: [], textStyles: [] },
     );
-    expect(found).toMatch(/Screen\.kt:3 - a colour value/);
+    expect(found).toMatch(/Screen\.kt:3 - a colour written/);
     expect(found).toMatch(/Screen\.kt:4 - a `TextStyle/);
     expect(found).toMatch(/Screen\.kt:6 - the direction/);
     expect(found).toMatch(/Screen\.kt:7 - a full package name/);
@@ -849,7 +855,8 @@ describe('codeFindings', () => {
       undefined,
       rules,
     );
-    expect(found.split('\n')).toHaveLength(2);
+    expect(found.split('\n')).toHaveLength(3);
+    expect(found).toMatch(/kt:1, 2, 3 - a size written in the code.*add one to D\.kt or S\.kt/);
     expect(found).toMatch(/kt:4 - icon sizes.*24 = iconMedium/);
     expect(found).toMatch(/kt:5 - corners.*16 = mediumPlus/);
   });
@@ -857,6 +864,45 @@ describe('codeFindings', () => {
   it('leaves good code, comments and the code that was there before alone', () => {
     const old = 'val x = 1\nBox(Modifier.background(Color(0xFF112233)))';
     expect(check(`${old}\nval Gold = Color(0xFFF3D980)\n// Color(0xFF000000)\nTextStyle(fontFamily = f)`, new Map([['a/Screen.kt', old]]))).toBe('');
+  });
+
+  const THEME = {
+    colors: ['Mercury', 'Sand', 'Night'].map((name, i) => ({ name, hex: ['#E5E5E5', '#FFF3D9', '#092650'][i]!, file: 'app/src/main/Color.kt' })),
+    sizes: [{ value: 4, name: 'gapTiny', file: 'app/src/main/Dimens.kt' }],
+    shapes: [],
+    textStyles: [{ name: 'caption', size: 12, weight: 400, file: 'app/src/main/Type.kt' }],
+  };
+  const inFile = (file: string, text: string) => codeFindings(new Map(), [{ file, text }], THEME).join('\n');
+
+  it("wants every value to be a name of the app's theme", () => {
+    const screen = 'app/src/main/Card.kt';
+    expect(inFile(screen, 'Box(Modifier.background(Color.White.copy(alpha = 0.1f)))')).toMatch(/a colour written in the code.*Color\.kt/);
+    expect(inFile(screen, 'Box(Modifier.background(Sand.copy(alpha = 0.5F)))')).toMatch(/a colour written in the code/);
+    expect(inFile(screen, 'Text(style = caption.copy(color = Sand))')).toBe('');
+    expect(inFile(screen, 'val Glass = Color(0x1AFFFFFF)')).toMatch(/a colour written in the code/);
+    expect(inFile(screen, 'private val LabelGap = 14.dp')).toMatch(/a size written in the code.*Dimens\.kt/);
+    expect(inFile(screen, 'private val LabelSize = 15.sp')).toMatch(/a text size written in the code.*Type\.kt/);
+    expect(inFile(screen, 'Box(Modifier.background(Color.Transparent).border(1.dp, line))')).toBe('');
+    expect(inFile('app/src/main/CardSamples.kt', 'Box(Modifier.width(360.dp))')).toBe('');
+    expect(inFile('app/src/main/Color.kt', 'val Glass = Color(0x1AFFFFFF)')).toBe('');
+    expect(inFile('app/src/main/Dimens.kt', 'val BaseDimens.labelGap get() = 14.dp')).toBe('');
+  });
+
+  it('finds a second name for a colour, only where this module surely sees the first', () => {
+    const again = 'val Gallery = Color(0xFFE5E5E5)';
+    expect(inFile('app/src/main/Color.kt', again)).toMatch(/a second name.*`Mercury`/);
+    const other = { ...THEME, colors: [...THEME.colors, ...THEME.colors.map((c) => ({ ...c, hex: '#000000', file: 'lib/src/main/Colors.kt' }))] };
+    expect(codeFindings(new Map(), [{ file: 'lib/src/main/Colors.kt', text: again }], other)).toEqual([]);
+  });
+
+  it('wants even sizes, also in the theme, but leaves lines alone', () => {
+    expect([1, 2.5, 3, 5, 6, 14.75, 26.22, 145].map(evenSize)).toEqual([1, 2, 4, 6, 6, 14, 26, 146]);
+    expect(inFile('app/src/main/Dimens.kt', 'val BaseDimens.tiny get() = 3.dp')).toMatch(/an odd size/);
+    expect(inFile('app/src/main/Card.kt', 'Divider(thickness = 3.dp)')).toBe('');
+  });
+
+  it('sees what the team avoids in an import too', () => {
+    expect(check('import androidx.compose.material3.Text', undefined, { avoid: [{ text: 'compose.material3.', use: 'Material 2' }] })).toMatch(/Material 2/);
   });
 
   it('asks to split a very long file', () => {
@@ -867,5 +913,67 @@ describe('codeFindings', () => {
     const raw = { frame: { w: 1, h: 1 }, density: 1, nodes: [{ nodeId: '1:2', x: 0, y: 0, width: 1, height: 1 }] };
     expect(builtPhoneChrome(SCREEN, raw)).toEqual(['Status Bar']);
     expect(builtPhoneChrome(SCREEN, { ...raw, nodes: [] })).toEqual([]);
+  });
+});
+
+describe('layers without a tag', () => {
+  const solid = [{ type: 'solid' }];
+  // A button on the page at 100,200: an icon, a gap of 8 and a label, in the middle.
+  const button = {
+    id: 'b', name: 'Button', type: 'FRAME', box: { w: 100, h: 40 }, fills: solid,
+    layout: { display: 'flex', flexDirection: 'row', gap: 8, padding: [10, 10, 10, 10], justifyContent: 'center', alignItems: 'center' },
+    children: [
+      { id: 'i', name: 'Icon', type: 'INSTANCE', asset: true, box: { w: 20, h: 20 } },
+      { id: 't', name: 'Label', type: 'TEXT', text: 'Go', box: { w: 32, h: 16 } },
+    ],
+  };
+  const screen = {
+    nodes: [{
+      id: 'f', name: 'Card', type: 'FRAME', box: { w: 300, h: 100, x: 100, y: 200 },
+      layout: { display: 'flex', flexDirection: 'column', gap: 10, padding: [20, 20, 20, 20] }, children: [button],
+    }],
+  };
+  const box = (x: number, y: number, width: number, height: number) => ({ x, y, width, height });
+  const label = { ...box(68, 32, 32, 16), nodeId: 't', text: 'Go', textStyle: { fontSize: 14, lineHeight: 16, fontWeight: 400, letterSpacing: 0, color: null } };
+  const raw = (...boxes: ReturnType<typeof box>[]) => ({
+    frame: { w: 300, h: 100 }, density: 1, nodes: [{ ...box(0, 0, 300, 100), nodeId: 'f' }, label], texts: [], boxes,
+  });
+
+  it('have a place that follows from the rows and columns of the design', () => {
+    const at = designPlaces(screen);
+    expect(at.get('b')).toEqual(box(20, 20, 100, 40));
+    expect(at.get('i')).toEqual(box(40, 30, 20, 20));
+    expect(at.get('t')).toEqual(box(68, 32, 32, 16));
+  });
+
+  it('are found by the words inside them and by their place', () => {
+    const found = matchPlaces(screen, raw(box(0, 0, 300, 100), box(20, 20, 104, 40), box(41, 30, 20, 20)));
+    expect(found.nodes.filter((n) => n.matchedBy === 'place').map((n) => [n.nodeId, n.x, n.width])).toEqual([['b', 20, 104], ['i', 41, 20]]);
+    expect(placeDeltas(screen, found)).toEqual([]);
+  });
+
+  it('are still found when something above pushed them down, next to their label', () => {
+    const low = { ...raw(box(20, 60, 100, 40), box(40, 70, 20, 20)), nodes: [{ ...box(0, 0, 300, 140), nodeId: 'f' }, { ...label, y: 72 }] };
+    const found = matchPlaces(screen, low);
+    expect(found.nodes.filter((n) => n.matchedBy === 'place').map((n) => [n.nodeId, n.y])).toEqual([['b', 60], ['i', 70]]);
+    expect(placeDeltas(screen, found)).toEqual([]);
+  });
+
+  it('are a fault when an icon is on the other side; an older dump says nothing', () => {
+    const wrong = matchPlaces(screen, raw(box(20, 20, 100, 40), box(100, 30, 20, 20)));
+    expect(placeDeltas(screen, wrong)).toMatchObject([{ severity: 'high', nodeId: 'i', field: 'place', expected: '20 x 20 at 40, 30' }]);
+    const old = { ...raw(), boxes: undefined };
+    expect(placeDeltas(screen, matchPlaces(screen, old))).toEqual([]);
+  });
+});
+
+describe('withEvenSizes', () => {
+  const screen = { nodes: [{ id: '1', layout: { display: 'flex', gap: 5, padding: [3, 12, 3, 12] } }] };
+  const delta = (field: string, expected: number, actual: number) => ({ severity: 'high' as const, nodeId: '1', field, expected, actual });
+
+  it('does not call the rounding of odd sizes a fault, and hides nothing bigger', () => {
+    const got = withEvenSizes(screen, [delta('height', 22, 24), delta('height', 22, 30), delta('fontSize', 14, 15)]);
+    expect(got.map((d) => d.severity)).toEqual(['low', 'high', 'high']);
+    expect(withEvenSizes({ nodes: [{ id: '1' }] }, [delta('height', 22, 24)])[0]!.severity).toBe('high');
   });
 });

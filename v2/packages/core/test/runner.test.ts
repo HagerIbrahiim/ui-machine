@@ -38,6 +38,8 @@ function setup(
     adapter?: Parameters<typeof fakeAdapter>[0];
     /** Called when the final check draws, to see the files it measures. */
     onRender?: (repoDir: string) => void;
+    /** What the code check says at each render; the last one stays. Nothing by default. */
+    reviews?: string[][];
   } = {},
 ): Harness {
   const remote = makeRemote(opts.files ?? { 'fake-stack': '', 'common/A.txt': 'a', 'feature/B.txt': 'b' });
@@ -46,6 +48,7 @@ function setup(
   const logs: string[] = [];
   const sandboxCalls: Harness['sandboxCalls'] = [];
   const prompts: string[] = [];
+  let renders = 0;
   const masker = new Masker([SECRET]);
 
   const deps: RunnerDeps = {
@@ -99,7 +102,7 @@ function setup(
                 sideBySidePng: `${f.state}/side-by-side.png`,
               };
             });
-            return { ok: true, states, log: '', review: ['Screen.kt:3 - a colour value'], tips: ['only for Claude'] };
+            return { ok: true, states, log: '', review: opts.reviews?.[Math.min(renders++, opts.reviews.length - 1)] ?? [], tips: ['only for Claude'] };
           },
           runAgent: async (prompt) => {
             prompts.push(prompt);
@@ -167,10 +170,46 @@ describe('runJob', () => {
   });
 
   it('shows in the PR what the code check still finds, without the tips for Claude', async () => {
-    const h = setup();
+    const h = setup({ reviews: [['Screen.kt:3 - a colour value']] });
     await runJob(request(), h.deps);
     expect(h.prs[0]!.body).toContain('- Screen.kt:3 - a colour value');
     expect(h.prs[0]!.body).not.toContain('only for Claude');
+  });
+
+  it('sends a screen with faults back until they are gone', async () => {
+    const h = setup({ reviews: [['fault A', 'fault B'], ['fault B'], []] });
+    const result = await runJob(request(), h.deps);
+    expect(h.prompts).toHaveLength(3);
+    expect(h.prompts[1]).toContain('- fault A\n- fault B');
+    expect(h.prompts[1]).toContain('Built it.');
+    expect(h.prompts[2]).not.toContain('fault A');
+    expect(result).toMatchObject({ status: 'done', costUsd: 1.5 });
+    expect(h.prs[0]!.title).toBe('UI: Challenge Card');
+  });
+
+  it('says that it is not finished when faults stay, and never calls it done', async () => {
+    const h = setup({ reviews: [['fault A']] });
+    const result = await runJob(request(), h.deps);
+    expect(h.prompts).toHaveLength(3);
+    expect(result).toMatchObject({ status: 'stopped', prUrl: 'local://pr/1' });
+    expect(result.reason).toContain('not finished: 1 fault left');
+    expect(h.prs[0]!.title).toBe('[Not finished] UI: Challenge Card');
+    expect(h.prs[0]!.body).toMatch(/do not merge[\s\S]*fault A/);
+  });
+
+  it('goes back to the better version when a fix makes it worse', async () => {
+    let run = 0;
+    const h = setup({
+      reviews: [['A'], ['A', 'B'], ['A'], ['A', 'B'], ['A']],
+      agent: (repo) => {
+        writeFileSync(join(repo, 'common', 'Screen.txt'), `version ${++run}`);
+        if (run > 1) writeFileSync(join(repo, 'common', `Extra${run}.txt`), 'x');
+        return {};
+      },
+    });
+    const result = await runJob(request(), h.deps);
+    expect(sh(h.remote, 'show', `${result.branch}:common/Screen.txt`)).toBe('version 1');
+    expect(sh(h.remote, 'ls-tree', '-r', '--name-only', result.branch!)).not.toContain('Extra');
   });
 
   it("gives Claude the full text of the repo's skill for the stack and logs it", async () => {

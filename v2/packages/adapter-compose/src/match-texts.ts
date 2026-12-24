@@ -7,6 +7,8 @@ import { PHONE_CHROME, type OwnDelta, type RawDump, type RawNode, type Screen, t
 /** Differences up to this many dp are rounding, or the letters sitting a little differently in their line. */
 const HEIGHT_TOLERANCE = 2;
 const PLACE_TOLERANCE = 6;
+/** From here everybody sees it: the rows above are too tall, and what is at the bottom gets cut. */
+const PLACE_FAULT = 8;
 
 const r2 = (v: number) => Math.round(v * 100) / 100;
 
@@ -79,7 +81,7 @@ export function textDeltas(screen: Screen, matched: RawDump): OwnDelta[] {
       out.push({ severity, nodeId: layer.id, name: layer.name, field, expected, actual });
     const got = byId.get(layer.id);
     if (!got) {
-      if (!onScreen.includes(words(layer.text!))) add('medium', 'text', layer.text, 'these words are not on the screen');
+      if (!onScreen.includes(words(layer.text!))) add('high', 'text', layer.text, 'these words are not on the screen');
       continue;
     }
     if (got.visible === false) {
@@ -94,7 +96,8 @@ export function textDeltas(screen: Screen, matched: RawDump): OwnDelta[] {
     if (layer.renderBox && ground.box?.y !== undefined) {
       const want = layer.renderBox.y + layer.renderBox.h / 2 - ground.box.y;
       const middle = got.y + got.height / 2;
-      if (Math.abs(middle - want) > PLACE_TOLERANCE) add('medium', 'y (middle)', r2(want), r2(middle));
+      const off = Math.abs(middle - want);
+      if (off > PLACE_TOLERANCE) add(off > PLACE_FAULT ? 'high' : 'medium', 'y (middle)', r2(want), r2(middle));
     }
   }
   return out;

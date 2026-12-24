@@ -79,6 +79,10 @@ export interface StateMeasure {
   verdict: 'pass' | 'fail';
   headline: string;
   deltas: Delta[];
+  /** Layers of the design nothing was measured for. They can only be judged in the picture. */
+  notMeasured?: string[];
+  /** How many visible layers the design has, without those the phone draws. */
+  layers?: number;
   /** Relative to the job's output folder. */
   renderPng: string | null;
   sideBySidePng: string | null;
