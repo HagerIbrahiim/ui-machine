@@ -1,4 +1,5 @@
 import 'server-only';
+import { hasProblems } from '@uim/auth';
 import { hasPlugin } from '@uim/store';
 import { hasClaude } from './claude';
 import { machine } from './server';
@@ -17,7 +18,7 @@ export interface SetupStep {
 /** The way from a new account to the first screen. The order is only advice, except for the last step. */
 export async function setupSteps(userId: number): Promise<SetupStep[]> {
   const { sql, access } = machine();
-  const [claude, figma, { projects }, [row]] = await Promise.all([
+  const [claude, figma, { projects, ...problems }, [row]] = await Promise.all([
     hasClaude(userId),
     hasPlugin(sql, userId),
     access.myProjects(userId),
@@ -46,7 +47,8 @@ export async function setupSteps(userId: number): Promise<SetupStep[]> {
       why: 'Pick the repo where the code of your screens goes.',
       action: 'Add a project',
       href: '/projects/add',
-      done: projects.length > 0,
+      // Problems are only reported for projects that exist: hidden for now is not the same as never added.
+      done: projects.length > 0 || hasProblems(problems),
     },
     {
       id: 'screen',

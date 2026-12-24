@@ -27,6 +27,8 @@ export interface ProviderProblems {
   unavailable: ProviderId[];
 }
 
+export const hasProblems = (p: ProviderProblems): boolean => p.reconnect.length + p.unavailable.length > 0;
+
 /** Notes a provider's problem, so a list can still show the rest. Any other error is a bug: thrown on. */
 function noteProblem(problems: ProviderProblems, id: ProviderId, e: unknown): void {
   const list =

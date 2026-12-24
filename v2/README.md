@@ -80,6 +80,36 @@ pictures on the branch `ui-machine/reports`, and the PR text in the job folder (
 Settings in `.env`: `UIM_SLOTS` (jobs at once, 2), `UIM_MIN_FREE_GB` (no new job under this, 20),
 `UIM_JOB_MINUTES` (time limit, 90), `UIM_CLAUDE_MODEL` (which Claude writes the UI: `opus` unless you set another; set but empty: the login's default). Stopping the worker puts running jobs back in the queue.
 
+## Put it on a server
+
+> **Important: add the server's link to the Bitbucket app first.** Without it, Bitbucket will not send people back to the
+> site after they press **Accept**, and nobody can log in.
+
+1. Open the Bitbucket workspace that holds the app: **Workspace settings** > **OAuth clients** > the app > **Edit** >
+   **Authorization**.
+2. Press **Add another callback URL**, put this in it with your own server name, and press **Save**. Keep the `localhost`
+   one: it is for your PC.
+
+   ```
+   https://your-server/auth/bitbucket/callback
+   ```
+
+3. In the server's `.env`, set the same address, with nothing after the name, then run `docker compose up -d`:
+
+   ```
+   UIM_PUBLIC_URL=https://your-server
+   ```
+
+Both must be the same: `https`, name, and port if there is one. If the server's address changes, change both.
+
+- The website listens on `127.0.0.1:3000` only. The server needs something in front of it that answers on `https`
+  and passes requests to that port (Caddy or nginx, for example).
+- If GitHub login is on, add `https://your-server/auth/github/callback` to the GitHub app too.
+- Do not delete the app or the workspace that holds it: the login of everybody goes through it. People who log in do not
+  need to be members of that workspace. They see the repos of their own account.
+- **Not ready for the open internet yet:** anybody with a Bitbucket or GitHub account can log in. Limit who can reach the
+  site (a VPN, for example) until the login itself is limited to the team.
+
 ## Develop
 
 ```

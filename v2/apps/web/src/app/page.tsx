@@ -1,11 +1,12 @@
 import Link from 'next/link';
 import type { CSSProperties } from 'react';
+import { hasProblems } from '@uim/auth';
 import { machine } from '@/lib/server';
 import { requireUser } from '@/lib/session';
 import { myScreens, type ScreenRow } from '@/lib/data';
 import { setupSteps } from '@/lib/setup';
 import { STAGES, stageOf } from '@/lib/stages';
-import { ProviderNotes, ProviderTag, button, hasProblems, quietButton } from '@/lib/ui';
+import { ProviderNotes, ProviderTag, button, quietButton } from '@/lib/ui';
 import { Plus } from '@/components/icons';
 import { Journey } from '@/components/journey';
 import { Thumb } from '@/components/thumb';

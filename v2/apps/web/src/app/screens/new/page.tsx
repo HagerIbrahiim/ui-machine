@@ -1,9 +1,10 @@
 import Link from 'next/link';
 import type { CSSProperties } from 'react';
+import { hasProblems } from '@uim/auth';
 import { machine } from '@/lib/server';
 import { requireUser } from '@/lib/session';
 import { setupSteps } from '@/lib/setup';
-import { ProviderNotes, ProviderTag, button, hasProblems } from '@/lib/ui';
+import { ProviderNotes, ProviderTag, button } from '@/lib/ui';
 import { Arrow } from '@/components/icons';
 import { SetupBar } from '@/components/journey';
 import { Pip } from '@/components/pip';
