@@ -1,9 +1,332 @@
 @import 'tailwindcss';
+@import '@fontsource-variable/mona-sans/wdth.css';
+@import '@fontsource-variable/jetbrains-mono/wght.css';
 
+/*
+ * One quiet palette: blush paper, dark wine text, and burgundy (spark) for what to press and what is done.
+ * figma = something went wrong. The older names (ink, fog, ...) stay: ink is the paper, fog is the text.
+ */
 @theme {
-  --font-sans: ui-sans-serif, system-ui, 'Segoe UI', sans-serif;
+  --font-sans: 'Mona Sans Variable', ui-sans-serif, system-ui, 'Segoe UI', sans-serif;
+  --font-mono: 'JetBrains Mono Variable', ui-monospace, Consolas, monospace;
+
+  --color-ink-950: #f0e4e2;
+  --color-ink-900: #fffdfc;
+  --color-ink-850: #ffffff;
+  --color-ink-800: #efe2e0;
+  --color-ink-700: #f0dfdf;
+  --color-ink-600: #dfbfc4;
+  --color-fog: #2a1419;
+  --color-mist: #64515a;
+  --color-haze: #79636a;
+  --color-line: rgb(94 20 40 / 0.1);
+  --color-line-strong: rgb(94 20 40 / 0.2);
+
+  --color-figma: #b3372c;
+  --color-built: #8a2139;
+  --color-spark: #8a2139;
+
+  --ease-spring: linear(
+    0,
+    0.009,
+    0.035 2.1%,
+    0.141,
+    0.281 6.7%,
+    0.723 12.9%,
+    0.938 16.7%,
+    1.017,
+    1.077,
+    1.121,
+    1.149 24.3%,
+    1.159,
+    1.163,
+    1.161,
+    1.154 29.9%,
+    1.129 32.8%,
+    1.051 39.6%,
+    1.017 43.1%,
+    0.991,
+    0.977 51%,
+    0.974 53.8%,
+    0.975 57.1%,
+    0.997 69.8%,
+    1.003 76.9%,
+    1.004 83.8%,
+    1
+  );
+  --ease-out-soft: cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+html {
+  color-scheme: light;
+  background: #f6f2f0;
+  scroll-behavior: smooth;
 }
 
 body {
-  @apply bg-slate-50 text-slate-900 antialiased;
+  @apply text-fog font-sans antialiased;
+  overflow-x: clip;
+}
+
+::selection {
+  background: #f0c9ce;
+  color: var(--color-fog);
+}
+
+:focus-visible {
+  outline: 2px solid var(--color-spark);
+  outline-offset: 3px;
+}
+
+button:not(:disabled),
+summary,
+[role='option'] {
+  cursor: pointer;
+}
+
+@layer components {
+  .blush {
+    background: radial-gradient(62vw 80vh at 71% 40%, #fff 0, #fdfbfa 38%, #ede5e2 100%);
+  }
+
+  .display {
+    font-weight: 560;
+    letter-spacing: -0.042em;
+    line-height: 1.02;
+    text-wrap: balance;
+  }
+
+  .btn {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.5rem;
+    border-radius: 99px;
+    padding: 0.6rem 1.2rem;
+    font-size: 0.875rem;
+    font-weight: 650;
+    line-height: 1.25rem;
+    white-space: nowrap;
+    transition:
+      transform 0.35s var(--ease-spring),
+      box-shadow 0.3s,
+      background-color 0.2s,
+      border-color 0.2s;
+  }
+  .btn:active {
+    transform: scale(0.96);
+    transition-duration: 0.08s;
+  }
+  .btn:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+  }
+
+  .btn-spark {
+    color: #fff;
+    background: var(--color-fog);
+    box-shadow: 0 10px 24px -14px rgb(94 20 40 / 0.7);
+  }
+  .btn-spark:not(:disabled):hover {
+    transform: translateY(-2px);
+    background: var(--color-spark);
+    box-shadow: 0 18px 34px -14px rgb(138 33 57 / 0.65);
+  }
+
+  .btn-quiet {
+    color: var(--color-fog);
+    border: 1px solid var(--color-line-strong);
+    background: rgb(255 255 255 / 0.7);
+  }
+  .btn-quiet:not(:disabled):hover {
+    transform: translateY(-1px);
+    background: #fff;
+    border-color: rgb(138 33 57 / 0.45);
+  }
+
+  .field {
+    border-radius: 0.75rem;
+    border: 1px solid var(--color-line-strong);
+    background: #fff;
+    padding: 0.62rem 0.85rem;
+    font-size: 0.875rem;
+    transition:
+      border-color 0.2s,
+      box-shadow 0.25s;
+  }
+  .field::placeholder {
+    color: var(--color-haze);
+  }
+  .field:hover {
+    border-color: rgb(94 20 40 / 0.35);
+  }
+  .field:focus {
+    outline: none;
+    border-color: var(--color-spark);
+    box-shadow: 0 0 0 4px rgb(138 33 57 / 0.1);
+  }
+
+  .panel {
+    position: relative;
+    border-radius: 1.4rem;
+    border: 1px solid var(--color-line);
+    background: rgb(255 254 253 / 0.92);
+    box-shadow:
+      0 1px 2px rgb(94 20 40 / 0.04),
+      0 24px 50px -34px rgb(94 20 40 / 0.35);
+  }
+  /* An open list inside a panel goes over the panels after it. */
+  .panel:focus-within {
+    z-index: 5;
+  }
+
+  /* A soft light follows the pointer (see backdrop.tsx, which writes --mx and --my). */
+  [data-glow]::before {
+    content: '';
+    position: absolute;
+    inset: -1px;
+    border-radius: inherit;
+    pointer-events: none;
+    opacity: 0;
+    transition: opacity 0.35s;
+    background: radial-gradient(
+      340px circle at var(--mx, 50%) var(--my, 0%),
+      rgb(214 130 145 / 0.13),
+      transparent 65%
+    );
+  }
+  [data-glow]:hover::before {
+    opacity: 1;
+  }
+
+  .link {
+    color: var(--color-spark);
+    font-weight: 550;
+    text-decoration: underline;
+    text-decoration-color: rgb(138 33 57 / 0.3);
+    text-underline-offset: 3px;
+    transition: text-decoration-color 0.2s;
+  }
+  .link:hover {
+    text-decoration-color: currentColor;
+  }
+  .link-danger {
+    color: var(--color-haze);
+    transition: color 0.2s;
+  }
+  .link-danger:hover {
+    color: var(--color-figma);
+  }
+
+  .note {
+    border-radius: 0.9rem;
+    padding: 0.7rem 0.95rem;
+    font-size: 0.875rem;
+    line-height: 1.45;
+  }
+  .note-warn {
+    border: 1px solid #e7cdd0;
+    background: #faeeee;
+    color: #6b1c31;
+  }
+  .note-bad {
+    border: 1px solid #eebbb4;
+    background: #fdeeeb;
+    color: #8f2a20;
+  }
+
+  /* Full-width sections inside the centred page. The body clips the few pixels of the scroll bar. */
+  .bleed {
+    width: 100vw;
+    margin-inline: calc(50% - 50vw);
+  }
+
+  /* Each block of a page comes up one after the other. "backwards": nothing stays transformed afterwards. */
+  .page > * {
+    animation: rise 0.7s var(--ease-out-soft) backwards;
+  }
+  .page > :nth-child(2) {
+    animation-delay: 0.07s;
+  }
+  .page > :nth-child(3) {
+    animation-delay: 0.14s;
+  }
+  .page > :nth-child(n + 4) {
+    animation-delay: 0.21s;
+  }
+
+  .stagger > * {
+    animation: rise 0.6s var(--ease-out-soft) backwards;
+    animation-delay: calc(min(var(--i, 0), 10) * 55ms + 0.12s);
+  }
+
+  /* Blocks that come up while scrolling. Browsers without scroll timelines just show them. */
+  @supports (animation-timeline: view()) {
+    .reveal {
+      animation: rise-far linear both;
+      animation-timeline: view();
+      animation-range: entry 5% cover 28%;
+    }
+  }
+}
+
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(18px);
+  }
+}
+@keyframes rise-far {
+  from {
+    opacity: 0;
+    transform: translateY(70px) scale(0.97);
+  }
+}
+@keyframes pop {
+  from {
+    opacity: 0;
+    transform: scale(0.6);
+  }
+}
+@keyframes shimmer {
+  to {
+    background-position: -200% 0;
+  }
+}
+@keyframes ping-soft {
+  70%,
+  100% {
+    transform: scale(2.6);
+    opacity: 0;
+  }
+}
+@keyframes scan {
+  0%,
+  100% {
+    top: 4%;
+  }
+  50% {
+    top: 94%;
+  }
+}
+@keyframes blink {
+  50% {
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+  *,
+  ::before,
+  ::after {
+    animation-duration: 0.01ms !important;
+    animation-delay: 0s !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    transition-delay: 0s !important;
+  }
 }

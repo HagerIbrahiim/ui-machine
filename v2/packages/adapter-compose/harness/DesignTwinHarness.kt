@@ -25,6 +25,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.SystemFontFamily
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.toSize
 import androidx.core.graphics.Insets
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
@@ -38,8 +39,8 @@ import java.util.Locale
 import kotlin.math.roundToInt
 
 /**
- * Draws one composable on the JVM (no phone) and measures every node that carries a testTag.
- * The testTag is the Figma node id. Output: $RENDER_OUT/<name>.render.png and <name>.raw.json.
+ * Draws one composable on the JVM (no phone) and measures every node that carries a testTag, and every text without one:
+ * the texts inside a component the app already has. The testTag is the Figma node id. Output: $RENDER_OUT/<name>.render.png and <name>.raw.json.
  *
  * It knows no project: the project's theme comes from ProjectTheme(), a file written per job
  * in design/render/ (plain MaterialTheme until Claude fills in the app's own theme).
@@ -97,9 +98,14 @@ abstract class DesignTwinHarness {
             )
             File(outDir, "$name.render.png").outputStream().use { frame.compress(Bitmap.CompressFormat.PNG, 100, it) }
             val nodes = JSONArray()
+            val texts = JSONArray()
             fun walk(node: SemanticsNode) {
                 val tag = node.config.getOrNull(SemanticsProperties.TestTag)
-                if (tag != null && tag != HARNESS_ROOT) nodes.put(describe(node, tag, origin, density, frame))
+                when {
+                    tag == HARNESS_ROOT -> Unit
+                    tag != null -> nodes.put(describe(node, tag, origin, density, frame))
+                    SemanticsProperties.Text in node.config -> texts.put(describe(node, "", origin, density, frame))
+                }
                 node.children.forEach { walk(it) }
             }
             walk(harness)
@@ -113,6 +119,7 @@ abstract class DesignTwinHarness {
                 .put("locale", Locale.getDefault().toLanguageTag())
                 .put("screenshot", "$name.render.png")
                 .put("nodes", nodes)
+                .put("texts", texts)
             File(outDir, "$name.raw.json").writeText(dump.toString(2))
         }
     }
@@ -132,7 +139,10 @@ abstract class DesignTwinHarness {
     }
 
     private fun describe(node: SemanticsNode, tag: String, origin: Rect, density: Float, image: Bitmap): JSONObject {
-        val b = node.boundsInRoot
+        // What can be seen of it. A layer that is cut off completely has no such place: say where it would have been.
+        val visible = node.boundsInRoot
+        val cutOff = visible.isEmpty && node.size.width > 0 && node.size.height > 0
+        val b = if (cutOff) Rect(node.positionInRoot, node.size.toSize()) else visible
         fun dp(px: Float) = (px / density).toDouble()
         val json = JSONObject()
             .put("nodeId", tag)
@@ -140,6 +150,7 @@ abstract class DesignTwinHarness {
             .put("y", dp(b.top - origin.top))
             .put("width", dp(b.width))
             .put("height", dp(b.height))
+            .put("visible", !cutOff)
         // Pixel just inside the left edge, vertically centred: the node's painted background.
         val sx = (b.left - origin.left + 3 * density).roundToInt().coerceIn(0, image.width - 1)
         val sy = (b.top - origin.top + b.height / 2).roundToInt().coerceIn(0, image.height - 1)

@@ -6,12 +6,17 @@ import { createHash } from 'node:crypto';
  * Port of the POC's raw_to_measured.py, without its Mobil Care node ids.
  */
 
-interface RawNode {
+export interface RawNode {
+  /** The Figma id in the layer's testTag. Empty for a text without a tag. */
   nodeId: string;
+  /** Set when the layer was found by its words, not by its tag. */
+  matchedBy?: 'text';
   x: number;
   y: number;
   width: number;
   height: number;
+  /** False when a parent or the edge of the screen cuts all of it off. */
+  visible?: boolean;
   bgSample?: string;
   text?: string;
   textStyle?: {
@@ -22,6 +27,7 @@ interface RawNode {
     color: string | null;
     /** Android's own font, because the code named none. Missing in older dumps. */
     systemFont?: boolean;
+    lineCount?: number;
   };
   textBox?: { x: number; w: number };
   /** Full height of the laid-out text, before any parent cuts it. */
@@ -34,6 +40,8 @@ export interface RawDump {
   layoutDirection?: string;
   locale?: string;
   nodes: RawNode[];
+  /** Texts without a tag. Missing in older dumps. */
+  texts?: RawNode[];
 }
 
 interface ExpectedNode {
@@ -52,10 +60,15 @@ export interface Expected {
 export interface ScreenNode {
   id: string;
   name?: string;
+  type?: string;
+  text?: string;
   hidden?: boolean;
   absolute?: boolean;
   asset?: unknown;
-  box?: { w: number; h: number };
+  /** `x` and `y` (on the Figma page) only on the frame itself. */
+  box?: { w: number; h: number; x?: number; y?: number };
+  /** Where the letters are on the Figma page. */
+  renderBox?: { x: number; y: number; w: number; h: number };
   layout?: { display?: string };
   font?: { family?: string; lineHeight?: { value?: number } };
   fills?: Array<{ type?: string }>;
@@ -230,7 +243,7 @@ export function rawToMeasured(opts: {
     u.gapVisual ??= 'not derived (fewer than two laid-out children or ambiguous)';
     nodes.push({
       nodeId: e.nodeId,
-      matchedBy: 'tag',
+      matchedBy: rn.matchedBy ?? 'tag',
       styles: s,
       unmeasured: Object.fromEntries(Object.entries(u).filter(([k]) => s[k] === null)),
     });
@@ -287,22 +300,25 @@ export function builtPhoneChrome(screen: Screen, raw: RawDump): string[] {
   return found;
 }
 
-/** The comparison tool does not compare icon sizes, so the adapter does. */
-export function iconSizeDeltas(
-  screen: Screen,
-  raw: RawDump,
-): Array<{
+/** A difference the adapter finds itself, next to those of the comparison tool. */
+export interface OwnDelta {
   severity: 'high' | 'medium';
   nodeId: string;
   name?: string;
   field: string;
   expected: unknown;
   actual: unknown;
-}> {
+}
+
+/** The comparison tool does not compare icon sizes, so the adapter does. */
+export function iconSizeDeltas(
+  screen: Screen,
+  raw: RawDump,
+): OwnDelta[] {
   const byTag = new Map(raw.nodes.map((n) => [n.nodeId, n]));
-  const out: ReturnType<typeof iconSizeDeltas> = [];
+  const out: OwnDelta[] = [];
   const walk = (n: ScreenNode) => {
-    if (n.hidden) return;
+    if (n.hidden || PHONE_CHROME.test(n.name ?? '')) return;
     if (n.asset && n.box) {
       const got = byTag.get(n.id);
       const want = `${n.box.w} x ${n.box.h}`;
@@ -313,7 +329,7 @@ export function iconSizeDeltas(
           name: n.name,
           field: 'iconSize',
           expected: want,
-          actual: 'not measured (no testTag)',
+          actual: 'not measured: compare it with the design in the picture',
         });
       } else if (Math.abs(got.width - n.box.w) > 1 || Math.abs(got.height - n.box.h) > 1) {
         out.push({
@@ -336,9 +352,9 @@ export function iconSizeDeltas(
  * Text whose own height is bigger than its visible box: the box was forced to a height the font does not
  * fit in, so letters can be cut. The box then measures right while the screen looks wrong.
  */
-export function textFitDeltas(raw: RawDump): ReturnType<typeof iconSizeDeltas> {
+export function textFitDeltas(raw: RawDump): OwnDelta[] {
   return raw.nodes
-    .filter((n) => n.textHeight !== undefined && n.textHeight > n.height + 1)
+    .filter((n) => n.visible !== false && n.textHeight !== undefined && n.textHeight > n.height + 1)
     .map((n) => ({
       severity: 'high' as const,
       nodeId: n.nodeId,
@@ -356,10 +372,10 @@ const ANDROID_FONT = /^(roboto|noto)\b/i;
  * Text drawn with Android's own font although the design uses another one: the code named no font.
  * Size and weight then measure right while the letters look different. Only for apps that have their own fonts.
  */
-export function fontDeltas(screen: Screen, raw: RawDump, appHasFonts: boolean): ReturnType<typeof iconSizeDeltas> {
+export function fontDeltas(screen: Screen, raw: RawDump, appHasFonts: boolean): OwnDelta[] {
   if (!appHasFonts && !raw.nodes.some((n) => n.textStyle?.systemFont === false)) return [];
   const byTag = new Map(raw.nodes.map((n) => [n.nodeId, n]));
-  const out: ReturnType<typeof iconSizeDeltas> = [];
+  const out: OwnDelta[] = [];
   const walk = (n: ScreenNode) => {
     if (n.hidden || PHONE_CHROME.test(n.name ?? '')) return;
     const family = n.font?.family;

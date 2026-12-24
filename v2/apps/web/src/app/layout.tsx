@@ -1,8 +1,12 @@
 import type { ReactNode } from 'react';
 import Link from 'next/link';
 import './globals.css';
+import { Backdrop } from '@/components/backdrop';
+import { Plus, Star } from '@/components/icons';
+import { NavLinks } from '@/components/nav';
 import { logout } from '@/lib/actions';
 import { currentUser } from '@/lib/session';
+import { button } from '@/lib/ui';
 
 export const metadata = { title: 'UI Machine' };
 
@@ -11,25 +15,31 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
   return (
     <html lang="en">
       <body>
-        <header className="border-b border-slate-200 bg-white">
-          <div className="mx-auto flex max-w-4xl items-center justify-between px-6 py-3">
-            <Link href="/" className="font-semibold">
-              UI Machine
-            </Link>
-            {user && (
-              <nav className="flex items-center gap-4 text-sm">
-                <Link href="/screens/new">New screen</Link>
-                <Link href="/projects/add">Add project</Link>
-                <Link href="/accounts">Accounts</Link>
-                <span className="text-slate-500">{user.name}</span>
+        <Backdrop />
+        {user && (
+          <header className="sticky top-0 z-40 border-b border-line bg-ink-950/75 backdrop-blur-xl">
+            <div className="mx-auto flex max-w-6xl flex-wrap items-center gap-x-5 gap-y-2 px-6 py-3">
+              <Link href="/" className="group flex items-center gap-2 font-bold tracking-tight">
+                <Star className="h-5 w-5 text-spark transition-transform duration-700 ease-spring group-hover:rotate-180" />
+                UI Machine
+              </Link>
+              <NavLinks />
+              <div className="ml-auto flex items-center gap-4 text-sm">
+                <Link href="/welcome" className="hidden text-mist transition-colors hover:text-fog md:block">
+                  How it works
+                </Link>
+                <span className="hidden text-haze md:block">{user.name}</span>
                 <form action={logout}>
-                  <button className="text-slate-500 hover:text-slate-900">Log out</button>
+                  <button className="text-mist transition-colors hover:text-fog">Log out</button>
                 </form>
-              </nav>
-            )}
-          </div>
-        </header>
-        <main className="mx-auto max-w-4xl px-6 py-8">{children}</main>
+                <Link href="/screens/new" className={button}>
+                  <Plus className="h-4 w-4" /> New screen
+                </Link>
+              </div>
+            </div>
+          </header>
+        )}
+        <main className="mx-auto max-w-6xl px-6 py-10">{children}</main>
       </body>
     </html>
   );

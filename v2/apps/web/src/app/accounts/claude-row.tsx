@@ -6,8 +6,10 @@ import { cancelClaude, connectClaude, disconnectOwnClaude, sendCode } from '@/li
 import type { ClaudeView } from '@/lib/claude';
 import { readClaudeCode } from '@/lib/claude-code';
 import { button, input } from '@/lib/ui';
+import { ClaudeMark } from '@/components/icons';
+import { AccountRow, Connected } from './row';
 
-const quiet = 'text-sm text-slate-500 hover:text-red-700';
+const quiet = 'link-danger text-sm';
 
 /**
  * Claude on the Accounts page. Anthropic's page cannot come back to ours by itself: it shows a code. So Connect
@@ -67,16 +69,20 @@ export function ClaudeRow({ claude }: { claude: ClaudeView }) {
   }, [open, router]);
 
   return (
-    <li className="py-3">
-      <div className="flex items-center justify-between">
-        <span className="font-medium">Claude</span>
-        <span className="flex items-center gap-3 text-sm">
+    <AccountRow
+      icon={<ClaudeMark className="h-6 w-6" />}
+      name="Claude"
+      about={
+        claude.connected
+          ? 'Writes your screens.'
+          : 'Your screens are built with your own Claude subscription, and count in its usage.'
+      }
+      right={
+        <>
           {claude.connected && !claude.refused && (
-            <span className="text-green-700">
-              Connected{claude.loginExpiresAt && ` (until ${claude.loginExpiresAt})`}
-            </span>
+            <Connected>{claude.loginExpiresAt && ` until ${claude.loginExpiresAt}`}</Connected>
           )}
-          {claude.refused && <span className="text-red-700">Claude refused the login</span>}
+          {claude.refused && <span className="font-semibold text-figma">Claude refused the login</span>}
           {!open && (!claude.connected || claude.refused || claude.endsSoon) && (
             <form action={connectClaude} onSubmit={() => openPopup()}>
               <button className={button}>{claude.connected ? 'Connect again' : 'Connect'}</button>
@@ -87,32 +93,25 @@ export function ClaudeRow({ claude }: { claude: ClaudeView }) {
               <button className={quiet}>Disconnect</button>
             </form>
           )}
-        </span>
-      </div>
-
-      {!claude.connected && !open && (
-        <p className="mt-1 text-sm text-slate-600">
-          Your screens are built with your own Claude subscription, and count in its usage.
-        </p>
-      )}
+        </>
+      }
+    >
       {claude.endsSoon && !claude.refused && !open && (
-        <p className="mt-1 text-sm text-amber-700">
-          Your Claude login ends soon. Connect again to keep going.
-        </p>
+        <p className="note note-warn mt-4">Your Claude login ends soon. Connect again to keep going.</p>
       )}
       {claude.pausedUntil && (
-        <p className="mt-1 text-sm text-amber-700">
+        <p className="note note-warn mt-4">
           Your Claude usage limit is reached. Your screens wait until {claude.pausedUntil}.
         </p>
       )}
       {login?.state === 'failed' && (
-        <p role="alert" className="mt-2 text-sm text-red-700">
+        <p role="alert" className="note note-bad mt-4">
           {login.error}
         </p>
       )}
 
       {open && (
-        <div className="mt-3 rounded-md border border-slate-200 bg-slate-50 p-4 text-sm">
+        <div className="mt-5 rounded-2xl border border-spark/40 bg-ink-950/50 p-5 text-sm">
           {login.state === 'starting' && <p role="status">Opening Claude…</p>}
           {(login.state === 'checking' || sending) && <p role="status">Connecting…</p>}
           {url && !sending && (
@@ -131,12 +130,12 @@ export function ClaudeRow({ claude }: { claude: ClaudeView }) {
                   autoComplete="off"
                   spellCheck={false}
                   autoFocus
-                  className={`${input} min-w-0 flex-1 bg-white font-mono`}
+                  className={`${input} min-w-0 flex-1 font-mono`}
                   required
                 />
                 {code && <button className={button}>Finish</button>}
               </form>
-              <p className="mt-2 text-slate-600">
+              <p className="mt-2 text-mist">
                 No window?{' '}
                 <a
                   href={url}
@@ -148,7 +147,7 @@ export function ClaudeRow({ claude }: { claude: ClaudeView }) {
                     w.opener = null;
                     e.preventDefault();
                   }}
-                  className="font-medium text-blue-700 hover:underline"
+                  className="link"
                 >
                   Open Claude
                 </a>
@@ -160,6 +159,6 @@ export function ClaudeRow({ claude }: { claude: ClaudeView }) {
           </form>
         </div>
       )}
-    </li>
+    </AccountRow>
   );
 }

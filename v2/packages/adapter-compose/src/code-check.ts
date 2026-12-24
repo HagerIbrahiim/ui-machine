@@ -53,6 +53,14 @@ export function codeFindings(
       }),
     );
     report(
+      '`Mode.Tight` without `Trim.Both` does not make a line as short as in Figma: use `LineHeightStyle(LineHeightStyle.Alignment.Center, LineHeightStyle.Trim.Both, LineHeightStyle.Mode.Tight)`.',
+      lines.filter((l) => {
+        const at = /\bLineHeightStyle\(/.exec(l.code);
+        const args = at && argumentsAt(stripComments(text), l.n, at.index + at[0].length);
+        return !!args && /\bTight\b/.test(args) && !/\bBoth\b/.test(args);
+      }),
+    );
+    report(
       'the direction of the screen is forced: use `start`/`end`, so it works in every language.',
       lines.filter((l) => /LocalLayoutDirection\s+provides\s+LayoutDirection\./.test(l.code)),
     );

@@ -1,9 +1,12 @@
 import Link from 'next/link';
-import { hasPlugin } from '@uim/store';
-import { hasClaude } from '@/lib/claude';
+import type { CSSProperties } from 'react';
 import { machine } from '@/lib/server';
 import { requireUser } from '@/lib/session';
-import { Card, ProviderNotes, ProviderTag, button, hasProblems } from '@/lib/ui';
+import { setupSteps } from '@/lib/setup';
+import { ProviderNotes, ProviderTag, button, hasProblems } from '@/lib/ui';
+import { Arrow } from '@/components/icons';
+import { SetupBar } from '@/components/journey';
+import { Pip } from '@/components/pip';
 import { NewScreenForm } from './form';
 
 export const dynamic = 'force-dynamic';
@@ -17,68 +20,55 @@ export default async function NewScreen({ searchParams }: { searchParams: Promis
 
   if (projects.length === 0 && hasProblems(problems)) {
     return (
-      <Card title="New screen">
+      <>
+        <h1 className="display mb-6 text-4xl">New screen</h1>
         <ProviderNotes {...problems} />
-      </Card>
+      </>
     );
   }
-  if (projects.length === 0) {
+  // Something is missing: say only what comes first. The bar above shows the rest.
+  const missing = (await setupSteps(user.id)).find((s) => !s.done && s.id !== 'screen');
+  if (missing) {
     return (
-      <Card title="New screen">
-        <p className="mb-3 text-sm text-slate-600">
-          Add the project first: the screen&rsquo;s code goes there.
-        </p>
-        <Link href="/projects/add" className={button}>
-          Add project
-        </Link>
-      </Card>
-    );
-  }
-
-  const [claude, figma] = await Promise.all([hasClaude(user.id), hasPlugin(m.sql, user.id)]);
-  if (!claude) {
-    return (
-      <Card title="New screen">
-        <p className="mb-3 text-sm text-slate-600">
-          Connect Claude first: your screens are built with your own account.
-        </p>
-        <Link href="/accounts" className={button}>
-          Connect Claude
-        </Link>
-      </Card>
-    );
-  }
-  if (!figma) {
-    return (
-      <Card title="New screen">
-        <p className="mb-3 text-sm text-slate-600">
-          Connect Figma first. You do it once, then you only paste frame links here.
-        </p>
-        <Link href="/figma-plugin" className={button}>
-          Connect Figma
-        </Link>
-      </Card>
+      <>
+        <SetupBar userId={user.id} here="screen" />
+        <section data-glow className="panel mx-auto mt-24 max-w-xl px-8 pt-24 pb-10 text-center">
+          <Pip className="absolute! -top-20 left-1/2 w-28 -translate-x-1/2" />
+          <h1 className="display mb-3 text-3xl">First: {missing.title}</h1>
+          <p className="mb-7 text-mist">{missing.why}</p>
+          <Link href={missing.href} className={`${button} px-6! py-3! text-base!`}>
+            {missing.action} <Arrow />
+          </Link>
+        </section>
+      </>
     );
   }
 
   if (!project) {
     return (
-      <Card title="New screen: pick the project">
+      <>
+        <SetupBar userId={user.id} here="screen" />
+        <h1 className="display mb-3 text-4xl">New screen</h1>
         <ProviderNotes {...problems} />
-        <ul className="divide-y divide-slate-100">
-          {projects.map((p) => (
-            <li key={p.id} className="py-2">
+        <p className="mb-8 text-lg text-mist">Which app is it for?</p>
+        <ul className="stagger grid gap-4 sm:grid-cols-2">
+          {projects.map((p, i) => (
+            <li key={p.id} style={{ '--i': i } as CSSProperties}>
               <Link
                 href={`/screens/new?project=${p.id}`}
-                className="flex items-center justify-between hover:underline"
+                data-glow
+                className="panel group flex items-center gap-4 p-6 transition-[transform,border-color] duration-500 ease-spring hover:-translate-y-1 hover:border-spark/50"
               >
-                <span className="font-medium">{p.repo}</span>
-                <ProviderTag provider={p.provider} />
+                <span className="min-w-0 flex-1">
+                  <span className="mb-2 block truncate text-lg font-semibold tracking-tight">{p.repo}</span>
+                  <ProviderTag provider={p.provider} />
+                </span>
+                <Arrow className="h-6 w-6 shrink-0 text-haze transition-all duration-500 ease-spring group-hover:translate-x-1.5 group-hover:text-spark" />
               </Link>
             </li>
           ))}
         </ul>
-      </Card>
+      </>
     );
   }
 
@@ -87,21 +77,21 @@ export default async function NewScreen({ searchParams }: { searchParams: Promis
   // nobody may open pull requests into (e.g. master).
   const branches = await m.access.branches(user.id, project.id);
   return (
-    <Card
-      title="New screen"
-      action={
-        projects.length > 1 && (
-          <Link href="/screens/new" className="text-sm font-medium text-blue-700 hover:underline">
-            Other project
-          </Link>
-        )
-      }
-    >
-      <p className="mb-5 flex items-center gap-2 text-sm text-slate-600">
-        Project: <span className="font-medium text-slate-900">{project.repo}</span>
-        <ProviderTag provider={project.provider} />
-      </p>
+    <>
+      <SetupBar userId={user.id} here="screen" />
+      <div className="mb-8">
+        <h1 className="display mb-3 text-4xl">New screen</h1>
+        <p className="flex flex-wrap items-center gap-3 text-mist">
+          for <span className="font-semibold text-fog">{project.repo}</span>
+          <ProviderTag provider={project.provider} />
+          {projects.length > 1 && (
+            <Link href="/screens/new" className="link text-sm">
+              Other project
+            </Link>
+          )}
+        </p>
+      </div>
       <NewScreenForm projectId={project.id} branches={branches} />
-    </Card>
+    </>
   );
 }

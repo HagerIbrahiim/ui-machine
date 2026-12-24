@@ -68,7 +68,9 @@ export const composeAdapter: Adapter = {
   Labels that never change go in string resources like the rest of the app.
 - Put \`Modifier.testTag("<figma node id>")\` on every layer listed in ${AGENT_OUT_DIR}/verify/*.expected.json (written by the first build), icons
   included, so it can be measured. Not on what the phone draws (status bar, home bar): that is never built. An app component you reuse gets the tag of
-  its outermost layer only; the layers inside it stay unmeasured, and that is fine. Keep the ids together in one internal object in its own file. The tag goes before padding
+  its outermost layer only. Its texts are then found by their words and measured like all others, so the sample needs exactly Figma's
+  texts. A difference inside it counts: fix it with a parameter of the component. Its icons and pictures are not measured: compare each
+  one with the design in the picture (size, side, ring, badge). Keep the ids together in one internal object in its own file. The tag goes before padding
   for a frame's outer size. If padding squeezes an icon below its Figma size, centre it without that padding.
 - In ${RENDER_DIR}/UiRenderTest.kt change only the lines marked CALL (and add their imports): each one calls
   the sample of its state.

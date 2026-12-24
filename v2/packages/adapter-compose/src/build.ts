@@ -29,6 +29,7 @@ import {
   type ScreenNode,
 } from './raw-to-measured.ts';
 import { appHasFonts } from './app-fonts.ts';
+import { matchTexts, textDeltas } from './match-texts.ts';
 import { appNames, type AppSize } from './app-names.ts';
 import { findAppTheme, themeProblem, type AppTheme } from './app-theme.ts';
 import { codeFindings } from './code-check.ts';
@@ -230,7 +231,7 @@ export function composeBuildRunner(o: ComposeBuildOptions = {}): BuildRunner {
       throw new CompareError(`expectation for ${s.state}: ${expect.output.slice(0, 1500)}`);
     const expectedBytes = await readFile(expectedFile);
     const screen = JSON.parse(await readFile(join(repo, s.screenFile), 'utf8')) as Screen;
-    const raw = JSON.parse(await readFile(join(out, 'raw', `${s.key}.raw.json`), 'utf8')) as RawDump;
+    const raw = await drawnLayers(s, screen);
     const measured = rawToMeasured({
       expected: JSON.parse(expectedBytes.toString('utf8')) as Expected,
       expectedBytes,
@@ -263,7 +264,7 @@ export function composeBuildRunner(o: ComposeBuildOptions = {}): BuildRunner {
 
     hasFonts ??= await appHasFonts(repo);
     // Checks the compare tool does not make.
-    const own = [...iconSizeDeltas(screen, raw), ...textFitDeltas(raw), ...fontDeltas(screen, raw, hasFonts)];
+    const own = [...iconSizeDeltas(screen, raw), ...textDeltas(screen, raw), ...textFitDeltas(raw), ...fontDeltas(screen, raw, hasFonts)];
     const deltas = [...(report.deltas ?? []), ...own];
     const pass = report.verdict === 'pass' && !own.some((d) => d.severity === 'high');
     return {
@@ -275,6 +276,11 @@ export function composeBuildRunner(o: ComposeBuildOptions = {}): BuildRunner {
       renderPng: `${s.key}/app.png`,
       sideBySidePng: `${s.key}/side-by-side.png`,
     };
+  }
+
+  /** What the harness measured, with the texts inside reused components found by their words. */
+  async function drawnLayers(s: RenderJob['states'][number], screen: Screen): Promise<RawDump> {
+    return matchTexts(screen, await readJson<RawDump>(join(out, 'raw', `${s.key}.raw.json`)));
   }
 
   async function firstBuild(): Promise<RenderOutcome> {
@@ -324,11 +330,12 @@ export function composeBuildRunner(o: ComposeBuildOptions = {}): BuildRunner {
   /** True when a text is higher on screen than its layer in Figma, by more than rounding. */
   async function textsTooTall(j: RenderJob): Promise<boolean> {
     for (const s of j.states) {
-      const raw = await readJson<RawDump>(join(out, 'raw', `${s.key}.raw.json`));
+      const screen = await readJson<Screen>(join(repo, s.screenFile));
+      const raw = await drawnLayers(s, screen);
       const heights = new Map(raw.nodes.filter((n) => n.textStyle).map((n) => [n.nodeId, n.height]));
       const tall = (n: ScreenNode): boolean =>
         (!!n.box && typeof n.font?.lineHeight?.value === 'number' && (heights.get(n.id) ?? 0) > n.box.h + 2) || (n.children ?? []).some(tall);
-      if ((await readJson<Screen>(join(repo, s.screenFile))).nodes.some(tall)) return true;
+      if (screen.nodes.some(tall)) return true;
     }
     return false;
   }

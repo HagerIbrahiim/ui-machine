@@ -1,10 +1,12 @@
 'use client';
 
-import { useActionState, useState } from 'react';
+import { useActionState, useState, type ReactNode } from 'react';
 import { createScreen, type NewScreenState } from '@/lib/actions';
-import { ErrorNote, button, input } from '@/lib/ui';
+import { ErrorNote, button, input, quietButton } from '@/lib/ui';
+import { Check, Close, Plus } from '@/components/icons';
 import { readFrame } from '@/lib/new-screen';
 import { BranchPicker } from './branch-picker';
+import { Preview } from './preview';
 
 interface Row {
   key: number;
@@ -13,8 +15,8 @@ interface Row {
 }
 
 const MAX_FRAMES = 12;
-const label = 'mb-1 block text-sm font-medium';
-const hint = 'mt-1 text-xs text-slate-500';
+const label = 'mb-2 block text-sm font-semibold';
+const hint = 'mt-2 text-sm text-haze';
 
 /**
  * Every field is controlled: React resets an uncontrolled form after its action runs, and a refused form must
@@ -43,147 +45,219 @@ export function NewScreenForm({ projectId, branches }: { projectId: number; bran
     rows.findIndex((r) => r.key === defaultKey),
   );
 
+  const read = rows.map((r) => (r.node.trim() ? readFrame(r.node) : null));
+  const linksOk = read.every(Boolean) && read.some((f) => f?.link);
+  const statesOk = rows.every((r) => r.state.trim());
+  const checks = [
+    { label: rows.length > 1 ? `${rows.length} Figma frames` : 'Figma frame', ok: linksOk },
+    { label: rows.length > 1 ? 'A name for each state' : 'State name', ok: statesOk },
+    { label: 'Screen name', ok: !!screenName.trim() },
+    { label: 'Base branch', ok: !!base.trim() },
+  ];
+  const ready = checks.every((c) => c.ok);
+
   return (
-    <form action={action} className="space-y-5">
-      <ErrorNote error={state.error} />
+    <form action={action} className="grid items-start gap-6 lg:grid-cols-[1fr_340px]">
       <input type="hidden" name="projectId" value={projectId} />
       <input type="hidden" name="default" value={defaultIndex} />
 
-      <div>
-        <label htmlFor="base" className={label}>
-          Base branch
-        </label>
-        <BranchPicker branches={branches} value={base} onChange={setBase} />
-        <p className={hint}>
-          The screen&rsquo;s code goes on a new branch made from this one, and the pull request goes back into
-          it.
-        </p>
-      </div>
+      <div className="min-w-0 space-y-6">
+        <ErrorNote error={state.error} />
 
-      <fieldset>
-        <legend className={label}>Figma frames (one per state)</legend>
-        <p className="mb-2 text-xs text-slate-500">
-          In Figma: right-click the frame → <span className="font-medium">Copy link to selection</span>, then
-          paste it here and name the state. Several frames make one screen with several states.
-        </p>
-        <div className="space-y-2">
-          {rows.map((r, i) => {
-            const frame = r.node.trim() ? readFrame(r.node) : null;
-            return (
-              <div key={r.key}>
-                <div className="flex items-center gap-2">
-                  <input
-                    name="frameNode"
-                    aria-label={`Frame ${i + 1} link`}
-                    value={r.node}
-                    onChange={(e) => update(r.key, { node: e.target.value })}
-                    placeholder="https://www.figma.com/design/…?node-id=…"
-                    className={`${input} min-w-0 flex-1`}
-                    required
-                  />
-                  <span className="text-slate-400">=</span>
-                  <input
-                    name="frameState"
-                    aria-label={`Frame ${i + 1} state name`}
-                    value={r.state}
-                    onChange={(e) => update(r.key, { state: e.target.value })}
-                    placeholder="State, e.g. Gold"
-                    className={`${input} w-40`}
-                    required
-                  />
-                  <label className="flex items-center gap-1 text-xs text-slate-600">
+        <Part n={1} title="Show it the design" done={linksOk && statesOk}>
+          <p className="mb-5 text-mist">
+            In Figma, right-click the frame, choose <b className="text-fog">Copy link to selection</b>, and
+            paste it here. One frame for each state of the screen.
+          </p>
+          <div className="space-y-3">
+            {rows.map((r, i) => {
+              const frame = read[i];
+              return (
+                <div
+                  key={r.key}
+                  className="animate-[rise_.45s_var(--ease-out-soft)] rounded-2xl border border-line bg-ink-950/35 p-3"
+                >
+                  <div className="flex flex-wrap items-center gap-2.5">
                     <input
-                      type="radio"
-                      name="defaultChoice"
-                      checked={r.key === defaultKey}
-                      onChange={() => setDefaultKey(r.key)}
+                      name="frameNode"
+                      aria-label={`Frame ${i + 1} link`}
+                      value={r.node}
+                      onChange={(e) => update(r.key, { node: e.target.value })}
+                      placeholder="https://www.figma.com/design/…?node-id=…"
+                      className={`${input} min-w-0 flex-1 basis-64`}
+                      autoComplete="off"
+                      required
                     />
-                    default
-                  </label>
-                  <button
-                    type="button"
-                    onClick={() => remove(r.key)}
-                    disabled={rows.length === 1}
-                    className="px-1 text-slate-400 hover:text-red-700 disabled:invisible"
-                    aria-label={`Remove frame ${i + 1}`}
-                  >
-                    ✕
-                  </button>
+                    <input
+                      name="frameState"
+                      aria-label={`Frame ${i + 1} state name`}
+                      value={r.state}
+                      onChange={(e) => update(r.key, { state: e.target.value })}
+                      placeholder="State, e.g. Gold"
+                      className={`${input} w-40 flex-1 sm:flex-none`}
+                      autoComplete="off"
+                      required
+                    />
+                    {rows.length > 1 && (
+                      <button
+                        type="button"
+                        onClick={() => remove(r.key)}
+                        className="rounded-lg p-1.5 text-haze transition-colors hover:bg-figma/15 hover:text-figma"
+                        aria-label={`Remove frame ${i + 1}`}
+                      >
+                        <Close className="h-4 w-4" />
+                      </button>
+                    )}
+                  </div>
+                  {(r.node.trim() || rows.length > 1) && (
+                    <div className="mt-2.5 flex flex-wrap items-center justify-between gap-x-4 gap-y-1 px-1 text-xs">
+                      <p className={frame ? 'text-built' : 'text-figma'}>
+                        {!r.node.trim()
+                          ? ''
+                          : !frame
+                            ? 'Not a Figma frame link. Right-click the frame → Copy link to selection.'
+                            : frame.link
+                              ? `✓ Frame ${frame.nodeId}`
+                              : `✓ Frame ${frame.nodeId} (paste the link instead, if no other row has one)`}
+                      </p>
+                      {rows.length > 1 && (
+                        <label className="flex cursor-pointer items-center gap-2 text-mist">
+                          <input
+                            type="radio"
+                            name="defaultChoice"
+                            checked={r.key === defaultKey}
+                            onChange={() => setDefaultKey(r.key)}
+                            className="accent-spark"
+                          />
+                          Shown first
+                        </label>
+                      )}
+                    </div>
+                  )}
                 </div>
-                {r.node.trim() && (
-                  <p className={`mt-1 text-xs ${frame ? 'text-green-700' : 'text-red-700'}`}>
-                    {!frame
-                      ? 'Not a Figma frame link. Right-click the frame → Copy link to selection.'
-                      : frame.link
-                        ? `✓ Frame ${frame.nodeId}`
-                        : `✓ Frame ${frame.nodeId} (paste the link instead, if no other row has one)`}
-                  </p>
-                )}
-              </div>
-            );
-          })}
-        </div>
-        {rows.length < MAX_FRAMES && (
-          <button
-            type="button"
-            onClick={add}
-            className="mt-2 text-sm font-medium text-blue-700 hover:underline"
-          >
-            + Add a state
-          </button>
-        )}
-        <p className={hint}>The default state is the one shown first.</p>
-      </fieldset>
+              );
+            })}
+          </div>
+          {rows.length < MAX_FRAMES && (
+            <button type="button" onClick={add} className={`${quietButton} mt-4`}>
+              <Plus className="h-4 w-4" /> Add a state
+            </button>
+          )}
+        </Part>
 
-      <div className="flex gap-4">
-        <div className="flex-1">
-          <label htmlFor="screenName" className={label}>
-            Screen name
+        <Part n={2} title="Say where it goes" done={!!screenName.trim() && !!base.trim()}>
+          <div className="grid gap-5 sm:grid-cols-[1fr_12rem]">
+            <div>
+              <label htmlFor="screenName" className={label}>
+                Screen name
+              </label>
+              <input
+                id="screenName"
+                name="screenName"
+                value={screenName}
+                onChange={(e) => setScreenName(e.target.value)}
+                placeholder="Loyalty Main Card"
+                className={`${input} w-full`}
+                autoComplete="off"
+                required
+              />
+            </div>
+            <div>
+              <label htmlFor="module" className={label}>
+                Module <span className="font-normal text-haze">(optional)</span>
+              </label>
+              <input
+                id="module"
+                name="module"
+                value={module}
+                onChange={(e) => setModule(e.target.value)}
+                placeholder="common"
+                className={`${input} w-full font-mono`}
+                autoComplete="off"
+              />
+            </div>
+          </div>
+          <div className="mt-5">
+            <label htmlFor="base" className={label}>
+              Base branch
+            </label>
+            <BranchPicker branches={branches} value={base} onChange={setBase} />
+            <p className={hint}>
+              The code goes on a new branch made from this one, and the pull request goes back into it.
+            </p>
+          </div>
+        </Part>
+
+        <Part n={3} title="Anything else?" done={!!notes.trim()} optional>
+          <label htmlFor="notes" className="sr-only">
+            Notes (optional)
           </label>
-          <input
-            id="screenName"
-            name="screenName"
-            value={screenName}
-            onChange={(e) => setScreenName(e.target.value)}
-            placeholder="Loyalty Main Card"
-            className={`${input} w-full`}
-            required
+          <textarea
+            id="notes"
+            name="notes"
+            value={notes}
+            onChange={(e) => setNotes(e.target.value)}
+            rows={3}
+            maxLength={2000}
+            placeholder="Anything the design does not show, e.g. which data fills the card."
+            className={`${input} block w-full`}
           />
-        </div>
-        <div className="w-48">
-          <label htmlFor="module" className={label}>
-            Module
-          </label>
-          <input
-            id="module"
-            name="module"
-            value={module}
-            onChange={(e) => setModule(e.target.value)}
-            placeholder="common"
-            className={`${input} w-full font-mono`}
-          />
-        </div>
+        </Part>
       </div>
 
-      <div>
-        <label htmlFor="notes" className={label}>
-          Notes <span className="font-normal text-slate-500">(optional)</span>
-        </label>
-        <textarea
-          id="notes"
-          name="notes"
-          value={notes}
-          onChange={(e) => setNotes(e.target.value)}
-          rows={3}
-          maxLength={2000}
-          placeholder="Anything the design does not show, e.g. which data fills the card."
-          className={`${input} w-full`}
+      <aside className="panel lg:sticky lg:top-24">
+        <Preview
+          screen={screenName.trim()}
+          base={base.trim()}
+          states={rows.map((r, i) => ({
+            name: r.state.trim(),
+            ok: !!read[i],
+            isDefault: r.key === defaultKey,
+          }))}
+          checks={checks}
+          mood={pending ? 'work' : ready ? 'happy' : 'awake'}
         />
-      </div>
-
-      <button className={`${button} disabled:opacity-50`} disabled={pending}>
-        {pending ? 'Checking…' : 'Build'}
-      </button>
+        <div className="px-6 pb-6">
+          <button
+            className={`w-full py-3.5! text-base! ${ready || pending ? button : quietButton}`}
+            disabled={pending}
+          >
+            {pending ? 'Checking…' : 'Build'}
+          </button>
+        </div>
+      </aside>
     </form>
+  );
+}
+
+/** One part of the form, with its number, which turns into a tick when the part is filled in. */
+function Part({
+  n,
+  title,
+  done,
+  optional,
+  children,
+}: {
+  n: number;
+  title: string;
+  done: boolean;
+  optional?: boolean;
+  children: ReactNode;
+}) {
+  return (
+    <section data-glow className="panel p-6 sm:p-8">
+      <h2 className="mb-4 flex items-center gap-3.5 text-xl font-bold tracking-tight">
+        <span
+          className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-sm transition-all duration-500 ease-spring ${
+            done ? 'rotate-[360deg] bg-built text-white' : 'border border-line-strong text-mist'
+          }`}
+        >
+          {done ? <Check className="h-4 w-4" /> : n}
+        </span>
+        {title}
+        {optional && <span className="text-sm font-normal text-haze">(optional)</span>}
+      </h2>
+      {children}
+    </section>
   );
 }

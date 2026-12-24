@@ -79,7 +79,7 @@ export function BranchPicker({
           e.preventDefault(); // keep the focus in the box
           setOpen((o) => !o);
         }}
-        className="absolute inset-y-0 right-0 px-2 text-slate-400 hover:text-slate-700"
+        className="absolute inset-y-0 right-0 px-2 text-haze hover:text-fog"
       >
         ▾
       </button>
@@ -87,7 +87,7 @@ export function BranchPicker({
         <ul
           id={listId}
           role="listbox"
-          className="absolute z-10 mt-1 max-h-72 w-full overflow-auto rounded-md border border-slate-200 bg-white py-1 text-sm shadow-lg"
+          className="absolute z-10 mt-2 max-h-72 w-full animate-[pop_.25s_var(--ease-out-soft)] overflow-auto rounded-2xl border border-line-strong bg-ink-850 p-1.5 text-sm shadow-[0_30px_60px_-24px_rgb(94_20_40/0.45)]"
         >
           {shown.map((b, i) => (
             <li
@@ -101,20 +101,20 @@ export function BranchPicker({
                 pick(b);
               }}
               onMouseEnter={() => setActive(i)}
-              className={`cursor-pointer px-3 py-1.5 font-mono text-xs ${
-                i === active ? 'bg-slate-100' : ''
-              } ${b === value ? 'font-semibold' : ''}`}
+              className={`cursor-pointer rounded-lg px-3 py-2 font-mono text-xs ${
+                i === active ? 'bg-ink-700 text-fog' : 'text-mist'
+              } ${b === value ? 'font-semibold text-spark!' : ''}`}
             >
               {b}
             </li>
           ))}
           {matches.length > SHOWN && (
-            <li className="px-3 py-1.5 text-xs text-slate-500">
+            <li className="px-3 py-1.5 text-xs text-haze">
               {matches.length - SHOWN} more: type more of the name.
             </li>
           )}
           {shown.length === 0 && (
-            <li className="px-3 py-1.5 text-xs text-slate-500">
+            <li className="px-3 py-1.5 text-xs text-haze">
               {branches.length === 0
                 ? 'Could not list branches. Type the name.'
                 : 'Not in the newest branches. Type the full name: it is checked when you press Build.'}
