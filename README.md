@@ -23,6 +23,7 @@ It runs on your own PC, with your own Claude, Bitbucket and Figma accounts. Plan
 
 ## More
 
+- **[Putting it on a server](v2/README.md#put-it-on-a-server)**: read this first, or the Bitbucket login will not work there
 - [How the code works](v2/README.md), for developers of UI Machine itself
 - [The old version](docs/old-version-README.md), kept for reference. The folders `builder`, `bridge` and `compose.yaml` here
   belong to it, but keep them: the new version still uses `builder/plugin`.
