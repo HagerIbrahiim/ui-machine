@@ -28,6 +28,8 @@ has, never the picture.
 - Selected, current, done, a count, a status: from the UI model. A press goes out through a lambda.
 - Items of one kind (tabs, steps, filters, navigation items) are one piece of code drawn from a list, and each item's
   look follows its state.
+- A sentence with a number is one of its forms: change that form in the string resources and keep the app's others (zero,
+  one, two, many) correct.
 - Text gets longer and phones have other heights: a bar at the bottom is aligned to the bottom, never placed with a fixed
   offset. Use `offset` only for a layer marked `absolute`. Never force a text's height.
 - A size without `widthMode`/`heightMode` is fixed. `hug` = no size modifier. `fill` or `grow` = `weight(1f)` along the

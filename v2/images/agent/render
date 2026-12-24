@@ -1,3 +1,8 @@
 #!/bin/sh
 # Asks the build box to build, draw every state, measure it and compare it with Figma.
+# It takes no options. A question about them must not start a build, which costs one of the job's runs.
+if [ $# -gt 0 ]; then
+  echo 'usage: render   (no options: it builds and measures every state)'
+  exit 2
+fi
 exec curl -sS --max-time 3600 -X POST -H "Authorization: Bearer ${BUILD_TOKEN}" "${BUILD_URL}/render?format=text"

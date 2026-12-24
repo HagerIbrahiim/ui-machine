@@ -14,6 +14,7 @@ import {
 } from '@uim/adapter-compose';
 import { composeBuildRunner, gradleErrors, newestJava, pickTestTask } from '@uim/adapter-compose/build';
 import { builtPhoneChrome, fontDeltas, iconSizeDeltas, rawToMeasured, textFitDeltas } from '../src/raw-to-measured.ts';
+import { matchTexts, textDeltas } from '../src/match-texts.ts';
 import { appHasFonts } from '../src/app-fonts.ts';
 import { appColors } from '../src/app-colors.ts';
 import { appComponents } from '../src/app-components.ts';
@@ -43,7 +44,7 @@ const SCREEN = {
       box: { w: 328, h: 141 },
       children: [
         { id: '1:2', name: 'Status Bar', box: { w: 328, h: 24 } },
-        { id: '1:3', name: 'Title', type: 'TEXT', box: { w: 100, h: 20 }, characters: 'تحدي' },
+        { id: '1:3', name: 'Title', type: 'TEXT', box: { w: 100, h: 20 }, text: 'تحدي', font: { lineHeight: { value: 20 } } },
         { id: '1:4', name: 'gift', asset: 'gift.svg', box: { w: 18, h: 18 } },
       ],
     },
@@ -327,6 +328,67 @@ describe('text fit', () => {
   });
 });
 
+describe('texts inside a component the app already has', () => {
+  const layer = (id: string, text: string, y: number, h = 24, x = 0) => ({
+    id, type: 'TEXT', name: id, text, box: { w: 80, h }, renderBox: { x, y: 1000 + y, w: 80, h }, font: { lineHeight: { value: h } },
+  });
+  const screen = (...children: object[]) => ({
+    nodes: [{ id: '1:1', type: 'FRAME', box: { w: 360, h: 330, x: 0, y: 1000 }, children }],
+  }) as Parameters<typeof matchTexts>[0];
+  const drawn = (text: string, y: number, height = 24, nodeId = '', x = 0) => ({
+    nodeId, x, y, width: 80, height, text, textHeight: height,
+    textStyle: { fontSize: 16, lineHeight: 24, fontWeight: 600, letterSpacing: 0, color: null, lineCount: 1 },
+  });
+  const dump = (texts: object[], nodes: object[] = []) =>
+    ({ frame: { w: 360, h: 330 }, density: 2.75, nodes, texts }) as Parameters<typeof matchTexts>[1];
+  const check = (s: ReturnType<typeof screen>, raw: ReturnType<typeof dump>) => textDeltas(s, matchTexts(s, raw));
+
+  it('are found by their words, also under a tag of the app itself, and measured', () => {
+    const s = screen(layer('1:2', 'مر\u200fحبا\u00a0بك', 44, 16), layer('1:3', 'عدلي', 64));
+    const raw = matchTexts(s, dump([drawn('عدلي', 64)], [drawn('مرحبا بك', 44, 16, 'home_welcome_text')]));
+    expect(raw.nodes.filter((n) => n.matchedBy).map((n) => [n.nodeId, n.y])).toEqual([['1:2', 44], ['1:3', 64]]);
+    const m = rawToMeasured({ expected: { nodes: [{ nodeId: '1:3', type: 'TEXT' }] }, expectedBytes: Buffer.from(''), screen: s, raw });
+    expect(m.nodes).toMatchObject([{ nodeId: '1:3', matchedBy: 'text', styles: { fontSize: 16, height: 24 } }]);
+    expect(textDeltas(s, raw)).toEqual([]);
+  });
+
+  it('are high when their line is taller than in Figma, and say when that pushed the others down', () => {
+    const s = screen(layer('1:2', 'Name', 64), layer('1:3', 'Points', 100), layer('1:4', 'Redeem', 290));
+    expect(check(s, dump([drawn('Name', 64, 30.2), drawn('Points', 113), drawn('Redeem', 340)]))).toMatchObject([
+      { severity: 'high', nodeId: '1:2', field: 'height', expected: 24, actual: 30.2 },
+      { severity: 'medium', nodeId: '1:3', field: 'y (middle)', expected: 112, actual: 125 },
+      { severity: 'medium', nodeId: '1:4', field: 'y (middle)' },
+    ]);
+  });
+
+  it('are the same words when only an invisible mark or the thousands separator differs', () => {
+    const s = screen(layer('1:2', '٢،٣٤٥', 64), layer('1:3', '1230 points', 100));
+    const raw = matchTexts(s, dump([drawn('\u200f ٢٬٣٤٥', 64), drawn('1,230 points', 100)]));
+    expect(raw.nodes.map((n) => [n.nodeId, n.text])).toEqual([['1:2', '٢،٣٤٥'], ['1:3', '1230 points']]);
+  });
+
+  it('are high when nothing of them can be seen', () => {
+    const cut = { ...drawn('Redeem', 341, 26), visible: false };
+    const s = screen(layer('1:4', 'Redeem', 290));
+    expect(check(s, dump([cut]))).toMatchObject([{ severity: 'high', nodeId: '1:4', field: 'outside' }]);
+    expect(textFitDeltas(matchTexts(s, dump([cut])))).toEqual([]);
+  });
+
+  it('pair the same words by place, and are not guessed when the counts differ', () => {
+    const s = screen(layer('left', 'Buy', 50, 24, 10), layer('right', 'Buy', 50, 24, 200), layer('low', 'Buy', 90));
+    const three = [drawn('Buy', 90), drawn('Buy', 51, 24, '', 200), drawn('Buy', 50, 24, '', 10)];
+    const found = matchTexts(s, dump(three)).nodes;
+    expect(Object.fromEntries(found.map((n) => [n.nodeId, [n.x, n.y]]))).toEqual({ left: [10, 50], right: [200, 51], low: [0, 90] });
+    expect(matchTexts(s, dump(three.slice(1))).nodes).toEqual([]);
+  });
+
+  it('are named when the words are not on the screen; an older dump says nothing', () => {
+    const s = screen(layer('1:2', '1230 points', 64), { ...layer('1:3', 'Hidden', 90), hidden: true });
+    expect(check(s, dump([drawn('1,231 points', 64)]))).toMatchObject([{ severity: 'medium', nodeId: '1:2', field: 'text' }]);
+    expect(check(s, { ...dump([]), texts: undefined })).toEqual([]);
+  });
+});
+
 describe('fonts', () => {
   const text = (id: string, family: string, name = 'Title') => ({ id, name, font: { family } });
   const drawn = (nodeId: string, systemFont?: boolean) => ({
@@ -455,7 +517,7 @@ describe('build helpers', () => {
 
 describe('composeBuildRunner', () => {
   async function setup(gradle: 'ok' | 'compile-error' | 'draw-error', extra: Record<string, string> = {}) {
-    const mode = { gradle };
+    const mode: { gradle: typeof gradle; texts?: object[] } = { gradle };
     const root = tmp();
     const shared = join(root, 'shared');
     const priv = join(root, 'private');
@@ -517,6 +579,7 @@ describe('composeBuildRunner', () => {
               frame: { w: 30, h: 20 },
               density: 1,
               nodes: [{ nodeId: '1:1', x: 0, y: 0, width: 30, height: 20, bgSample: '#ffffff' }],
+              texts: mode.texts,
             }),
           );
           return { code: 0, output: 'BUILD SUCCESSFUL' };
@@ -555,6 +618,15 @@ describe('composeBuildRunner', () => {
     expect(existsSync(join(out, 's1', 'side-by-side.png'))).toBe(true);
     expect(existsSync(join(out, 'verify', 'Card__1_1.expected.json'))).toBe(true);
     expect(existsSync(join(out, 'gradle.log'))).toBe(false); // the log can hold secrets: never shared
+  });
+
+  it('measures a text without a tag, and tells how to fix one that is too tall', async () => {
+    const { runner, mode } = await setup('ok');
+    mode.texts = [{ nodeId: '', x: 0, y: 0, width: 20, height: 38, text: 'تحدي', textStyle: { fontSize: 14, lineHeight: 20, fontWeight: 400, letterSpacing: 0, color: null, lineCount: 1 } }];
+    const r = await runner.render();
+    expect(r).toMatchObject({ ok: true, tips: [expect.stringContaining('Trim.Both')] });
+    expect(r.ok && r.states[0]).toMatchObject({ verdict: 'fail' });
+    expect(r.ok && r.states[0]!.deltas).toContainEqual(expect.objectContaining({ nodeId: '1:3', field: 'height', actual: 38 }));
   });
 
   it("refuses to measure Claude's work until ProjectTheme uses the app's theme, but not the first build", async () => {
@@ -753,6 +825,14 @@ describe('codeFindings', () => {
     expect(found).toMatch(/Screen\.kt:7 - a full package name/);
     expect(found).toMatch(/Screen\.kt:8 - the team does not use `painterResource\(`.*ImageFromRes/);
     expect(found).toMatch(/Screen\.kt:3 - gaps and paddings written as numbers.*16 = gapLarge/);
+  });
+
+  it('knows the only line style that makes a line as short as in Figma', () => {
+    const style = (trim: string, mode: string) =>
+      check(`val s = LineHeightStyle(\n  alignment = LineHeightStyle.Alignment.Center,\n  trim = LineHeightStyle.Trim.${trim},\n  mode = LineHeightStyle.Mode.${mode},\n)`);
+    expect(style('None', 'Tight')).toMatch(/Screen\.kt:1 - `Mode\.Tight` without `Trim\.Both`/);
+    expect(style('Both', 'Tight')).toBe('');
+    expect(style('None', 'Fixed')).toBe('');
   });
 
   it('names a size only where the kind is certain', () => {
