@@ -90,7 +90,11 @@ Local copies, on the user's PC only (company data, never commit them):
    preview). Small, but someone in the team must review such changes.
 4. **Icons and pictures inside a reused component** are still not measured (texts are). In trial 3 the badge sat on the wrong
    side of the photo and only the eye saw it.
-5. **Figma stops answering while its window is fully covered.** Keep it visible until the frames are read.
+5. **Figma may be covered while it is read** (fixed on 24 December 2026). Keep it in front only until the plugin says
+   "Ready": Figma loads the file's pages only while you can see it. The cause was not the internet or the PC's load:
+   while covered, Figma leaves exports waiting and never answers `getDevResourcesAsync`. Eight reads of seven frames
+   finished with Figma fully covered (2 to 50 seconds each). Not tried: a minimised Figma. Open: after the plugin was
+   closed while Figma was covered, Figma stayed busy for minutes (seen three times, cause not known).
 6. **Private build values** are not saved on the site for the Bitbucket project. If the first build fails for them, the
    user types them on the project's page. Never ask for them in chat.
 7. **For the Mobil Care team:** two test files in `single_owner` (`ResolveHomeSingleTutorialUseCaseTest`,
@@ -100,7 +104,7 @@ Local copies, on the user's PC only (company data, never commit them):
 
 1. Check: 8 GB or more free on C (the worker refuses less), Docker open, no other big build running.
 2. The user connects Figma once: `http://localhost:3000/figma-plugin`.
-3. Keep the UI Machine plugin open in Figma, with the Figma window visible: it reads the frames by itself after step 4.
+3. Keep the UI Machine plugin open in Figma. Once it says "Ready", other windows may cover Figma: it reads the frames by itself after step 4.
 4. On the site: paste the links of the frames, project `trianglz/mobil_care`, base branch `ui/compose-upgrade`, and the module the screen belongs to.
 5. Keep the PC and Docker open until the pull request is there.
 
