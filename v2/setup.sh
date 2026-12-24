@@ -19,10 +19,6 @@ open_page() { say "Open: $1"; if command -v xdg-open >/dev/null; then xdg-open "
 
 # The value of a setting in .env from a previous run, or nothing.
 old() { if [ -f .env ]; then sed -n "s/^$1=//p" .env | tail -1; fi; }
-ask() { # question, current value -> REPLY
-  if [ -n "$2" ]; then read -rp "  $1 [Enter = keep '$2']: " REPLY; else read -rp "  $1: " REPLY; fi
-  REPLY=$(printf '%s' "${REPLY:-$2}" | tr -d '[:space:]')
-}
 ask_secret() { read -rsp "  $1: " REPLY; echo; REPLY=$(printf '%s' "$REPLY" | tr -d '[:space:]'); }
 
 # ----------------------------------------------------------------------------------------------------
@@ -60,16 +56,30 @@ good "Private files go in $home (never share this folder)"
 good 'Database password and encryption key are there'
 
 # ----------------------------------------------------------------------------------------------------
-step 'Bitbucket client (README-setup-linux.md, step 4)'
+step 'Bitbucket'
 
-say 'When you saved the OAuth client, Bitbucket generated two codes: Client ID and Secret. Copy them from that page.'
-ask 'Paste the Client ID' "$(old BITBUCKET_CLIENT_ID)"; bitbucket_id=$REPLY
-[ -n "$bitbucket_id" ] || stop 'The Bitbucket Client ID is needed to log in.'
+# The whole team logs in through one Bitbucket app. Its Client ID is public (it shows in the login address);
+# its Secret is not, so it is never in the code.
+team_id=$(tr -d '[:space:]' < bitbucket-client-id)
+bitbucket_id=$team_id
+old_id=$(old BITBUCKET_CLIENT_ID)
+if [ -n "$old_id" ] && [ "$old_id" != "$team_id" ]; then
+  say 'This PC uses its own Bitbucket app. The team now shares one, so nobody has to look after their own.'
+  read -rp '  Change to the team app? (Y/n): ' REPLY
+  case "$REPLY" in [nN]*) bitbucket_id=$old_id ;; esac
+fi
+
 f=$home/bitbucket-client-secret
-if [ -s "$f" ]; then ask_secret 'Paste the Secret (hidden; Enter = keep the saved one)'; else ask_secret 'Paste the Secret (nothing shows while you paste; press Enter after)'; fi
-if [ -n "$REPLY" ]; then printf '%s' "$REPLY" > "$f"; fi
-[ -s "$f" ] || stop 'The Bitbucket secret is needed to log in.'
-good 'Bitbucket secret saved'
+if [ "$bitbucket_id" = "$team_id" ]; then whose="the team's Bitbucket Secret (ask Hager for it)"; else whose='the Secret of your own Bitbucket app'; fi
+# A saved Secret works only with the app it came from.
+if [ "$old_id" = "$bitbucket_id" ] && [ -s "$f" ]; then
+  ask_secret "Paste $whose. Hidden; Enter = keep the saved one"
+else
+  ask_secret "Paste $whose. Nothing shows while you paste; press Enter after"
+  [ -n "$REPLY" ] || stop 'The Bitbucket Secret is needed to log in. Nothing was changed.'
+fi
+new_secret=$REPLY
+if [ -n "$new_secret" ]; then printf '%s' "$new_secret" > "$f"; good 'Saved the Bitbucket Secret'; else good 'Kept the saved Bitbucket Secret'; fi
 
 # ----------------------------------------------------------------------------------------------------
 step 'Claude'
@@ -113,6 +123,10 @@ good 'Built'
 
 step 'Starting'
 docker compose up -d || stop 'Could not start. See README-setup-linux.md, "When something fails".'
+# Secrets are read only at the start, and "up" does not restart a program because a secret file changed.
+if [ -n "$new_secret" ]; then
+  docker compose restart web worker || stop 'Could not restart with the new Secret. Run: docker compose restart web worker'
+fi
 up=
 for _ in $(seq 60); do
   if curl -s -o /dev/null --max-time 3 http://localhost:3000; then up=1; break; fi
@@ -123,4 +137,7 @@ good 'Everything is running'
 
 step 'All done'
 say 'Press "Continue with Bitbucket", then connect Claude and Figma under Accounts.'
+if [ -n "$old_id" ] && [ "$old_id" != "$bitbucket_id" ]; then
+  say 'The Bitbucket app changed: under Accounts, press "Connect again" next to Bitbucket, once.'
+fi
 open_page http://localhost:3000

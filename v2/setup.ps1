@@ -3,7 +3,7 @@
 #   cd <the folder you got>\v2
 #   powershell -ExecutionPolicy Bypass -File .\setup.ps1
 #
-# It checks the PC, asks for your Bitbucket app, makes the private files,
+# It checks the PC, asks for the team's Bitbucket Secret, makes the private files,
 # writes v2\.env, then builds and starts everything. Safe to run again: it keeps what is already there
 # unless you type a new value. It never prints a secret.
 #
@@ -19,12 +19,6 @@ function Step($text) { Write-Host ''; Write-Host "== $text" -ForegroundColor Cya
 function Good($text) { Write-Host "  OK  $text" -ForegroundColor Green }
 function Warn($text) { Write-Host "  !!  $text" -ForegroundColor Yellow }
 function Stop-Setup($text) { Write-Host ''; Write-Host "STOPPED: $text" -ForegroundColor Red; exit 1 }
-
-function Ask($question, $current) {
-  if ($current) { $a = Read-Host "$question [Enter = keep '$current']" } else { $a = Read-Host $question }
-  if ([string]::IsNullOrWhiteSpace($a)) { return $current }
-  return $a.Trim()
-}
 
 function Ask-Secret($question) {
   $s = Read-Host $question -AsSecureString
@@ -138,24 +132,28 @@ $f = Join-Path $uimHome 'github-client-secret'
 if (-not (Test-Path $f)) { Write-Private $f '' }
 
 # ---------------------------------------------------------------------------------------------------
-Step 'Bitbucket client (README-setup.md, step 4)'
+Step 'Bitbucket'
 
-Say '  In Bitbucket: your workspace > Settings > Apps and features > OAuth clients > Create OAuth client.'
-Say '  Callback URL:  http://localhost:3000/auth/bitbucket/callback'
-Say '  Scopes:        Account Read, Pull requests Write (it ticks Repositories Write by itself)'
-$ws = Read-Host '  Your PERSONAL Bitbucket workspace name, not the company one (Enter = skip opening the page)'
-if ($ws) { Start-Process "https://bitbucket.org/$($ws.Trim())/workspace/settings/oauth-clients" }
+# The whole team logs in through one Bitbucket app. Its Client ID is public (it shows in the login address);
+# its Secret is not, so it is never in the code.
+$teamId = (Get-Content -LiteralPath (Join-Path $PSScriptRoot 'bitbucket-client-id') -Raw).Trim()
+$bbId = $teamId
+$oldId = $old['BITBUCKET_CLIENT_ID']
+if ($oldId -and $oldId -ne $teamId) {
+  Say '  This PC uses its own Bitbucket app. The team now shares one, so nobody has to look after their own.'
+  $yes = Read-Host '  Change to the team app? (Y/n)'
+  if ($yes -match '^[nN]') { $bbId = $oldId }
+}
 
-Say '  When you saved the OAuth client, Bitbucket generated two codes: Client ID and Secret. Copy them from that page.'
-$bbId = Ask '  Paste the Client ID' $old['BITBUCKET_CLIENT_ID']
-if (-not $bbId) { Stop-Setup 'The Bitbucket Client ID is needed to log in.' }
 $f = Join-Path $uimHome 'bitbucket-client-secret'
-$have = (Test-Path $f) -and ((Get-Item $f).Length -gt 0)
-$q = if ($have) { '  Paste the Secret (hidden; Enter = keep the saved one)' } else { '  Paste the Secret (nothing shows while you paste; press Enter after)' }
+# A saved Secret works only with the app it came from.
+$have = ($oldId -eq $bbId) -and (Test-Path $f) -and ((Get-Item $f).Length -gt 0)
+$whose = if ($bbId -eq $teamId) { "the team's Bitbucket Secret (ask Hager for it)" } else { 'the Secret of your own Bitbucket app' }
+$q = if ($have) { "  Paste $whose. Hidden; Enter = keep the saved one" } else { "  Paste $whose. Nothing shows while you paste; press Enter after" }
 $bbSecret = Ask-Secret $q
-if ($bbSecret) { Write-Private $f $bbSecret; Good 'Saved the Bitbucket secret' }
-elseif ($have) { Good 'Kept the saved Bitbucket secret' }
-else { Stop-Setup 'The Bitbucket secret is needed to log in.' }
+if ($bbSecret) { Write-Private $f $bbSecret; Good 'Saved the Bitbucket Secret' }
+elseif ($have) { Good 'Kept the saved Bitbucket Secret' }
+else { Stop-Setup 'The Bitbucket Secret is needed to log in. Nothing was changed.' }
 
 # ---------------------------------------------------------------------------------------------------
 Step 'Claude'
@@ -199,6 +197,11 @@ Good 'Built'
 Step 'Starting'
 docker compose up -d
 if ($LASTEXITCODE -ne 0) { Stop-Setup 'Could not start. See README-setup.md, "When something fails".' }
+if ($bbSecret) {
+  # Secrets are read only at the start, and "up" does not restart a program because a secret file changed.
+  docker compose restart web worker
+  if ($LASTEXITCODE -ne 0) { Stop-Setup 'Could not restart with the new Secret. Run: docker compose restart web worker' }
+}
 
 $up = $false
 for ($i = 0; $i -lt 60 -and -not $up; $i++) {
@@ -211,4 +214,5 @@ Good 'Everything is running'
 
 Step 'All done'
 Say '  Opening http://localhost:3000. Press "Continue with Bitbucket", then connect Claude and Figma under Accounts.'
+if ($oldId -and $oldId -ne $bbId) { Say '  The Bitbucket app changed: under Accounts, press "Connect again" next to Bitbucket, once.' }
 Start-Process 'http://localhost:3000'
