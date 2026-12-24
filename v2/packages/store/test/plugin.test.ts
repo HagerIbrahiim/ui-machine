@@ -16,6 +16,7 @@ import {
   pluginRequest,
   pluginUser,
   readData,
+  readLogs,
   requestCancel,
   requestPlugin,
   seePluginFile,
@@ -87,9 +88,9 @@ describe.skipIf(!hasDb)('the Figma plugin', async () => {
 
     it('is read by the plugin that is open in its file, and by no other person', async () => {
       const { id, readIds } = await queue(['1:2', '1:3']);
-      expect(await designWait(sql, id)).toEqual({ fileOpen: false, otherFile: null });
+      expect(await designWait(sql, id)).toEqual({ fileOpen: false, paused: false, otherFile: null });
       await seePluginFile(sql, mona, { key: 'OtherOtherOther', name: 'Other' });
-      expect(await designWait(sql, id)).toEqual({ fileOpen: false, otherFile: 'Other' });
+      expect(await designWait(sql, id)).toEqual({ fileOpen: false, paused: false, otherFile: 'Other' });
       await seePluginFile(sql, mona, file);
       expect(await designWait(sql, id)).toMatchObject({ fileOpen: true });
       expect(await takeRead(sql, omar, file.key)).toBeNull();
@@ -150,6 +151,24 @@ describe.skipIf(!hasDb)('the Figma plugin', async () => {
       expect(await designWait(sql, id)).toMatchObject({ fileOpen: true });
       await sql`UPDATE plugin_files SET seen_at = now() - interval '4 minutes'`;
       expect(await designWait(sql, id)).toMatchObject({ fileOpen: false });
+    });
+
+    it('waits for a Figma that has to be in front to load the file', async () => {
+      const { id } = await queue();
+      await seePluginFile(sql, mona, { ...file, paused: true });
+      expect(await designWait(sql, id)).toMatchObject({ fileOpen: true, paused: true });
+      await seePluginFile(sql, mona, file);
+      expect(await designWait(sql, id)).toMatchObject({ fileOpen: true, paused: false });
+    });
+
+    it('shows each frame as a step of the job', async () => {
+      const { id } = await queue(['1:2', '1:3']);
+      for (let i = 0; i < 2; i++)
+        await finishRead(sql, mona, (await takeRead(sql, mona, file.key))!.id, Buffer.from('x'));
+      const steps = (await readLogs(sql, id)).map((l) => l.line);
+      expect(steps).toHaveLength(2);
+      expect(steps).toContain('reading frame 1 of 2 from Figma (S0)');
+      expect(steps).toContain('reading frame 2 of 2 from Figma (S1)');
     });
 
     it('is kept as long as its job, and deleted after', async () => {

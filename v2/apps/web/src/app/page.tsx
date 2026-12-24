@@ -3,6 +3,7 @@ import { machine } from '@/lib/server';
 import { requireUser } from '@/lib/session';
 import { myScreens } from '@/lib/data';
 import { Card, ProviderTag, button } from '@/lib/ui';
+import { designSays } from './screens/[id]/status';
 
 export const dynamic = 'force-dynamic';
 
@@ -70,7 +71,7 @@ export default async function Home() {
                   <span className="text-slate-500">in {s.repo}</span>
                 </Link>
                 <span className={statusColour[s.status] ?? ''}>
-                  {s.status === 'running' && s.step ? s.step : s.status}
+                  {s.design ? designSays(s.design) : s.status === 'running' && s.step ? s.step : s.status}
                 </span>
               </li>
             ))}

@@ -13,18 +13,18 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 export async function POST(req: Request) {
   const user = await callerOf(req);
   if (!user) return answer({ error: 'Not connected.' }, 401);
-  let ask: { key?: unknown; name?: unknown; reading?: unknown };
+  let ask: { key?: unknown; name?: unknown; reading?: unknown; paused?: unknown };
   try {
     ask = Object(JSON.parse((await readBody(req, 5000)).toString('utf8')));
   } catch {
     ask = {};
   }
-  const { key, name, reading } = ask;
+  const { key, name, reading, paused } = ask;
   if (typeof key !== 'string' || !FILE_KEY.test(key))
     return answer({ error: 'Figma does not say which file this is. Is it a design file?' }, 400);
   const { sql } = machine();
   const fileName = typeof name === 'string' && name ? name.slice(0, SENT_LIMITS.name) : 'Figma file';
-  await seePluginFile(sql, user.id, { key, name: fileName });
+  await seePluginFile(sql, user.id, { key, name: fileName, paused: paused === true });
   const end = Date.now() + WAIT_MS;
   while (Date.now() < end && !req.signal.aborted) {
     const read = reading ? null : await takeRead(sql, user.id, key);

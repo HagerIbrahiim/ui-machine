@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { Sql } from './db.ts';
 import { CHANNEL } from './jobs.ts';
+import { appendLog } from './logs.ts';
 import { isUuid } from './plugin.ts';
 
 /** The plugin asks at least every 20 seconds while it is open. */
@@ -31,6 +32,8 @@ export async function allRead(sql: Sql, ids: string[]): Promise<boolean> {
 export interface DesignWait {
   /** The plugin is open in the design's file now. */
   fileOpen: boolean;
+  /** Figma still has to load the file, and stops while other windows cover it. */
+  paused: boolean;
   /** Another file the plugin is open in, to tell the person it is the wrong one. */
   otherFile: string | null;
 }
@@ -38,11 +41,11 @@ export interface DesignWait {
 /** Null when the job has its design, or is not in the queue. */
 export async function designWait(sql: Sql, jobId: string): Promise<DesignWait | null> {
   const [row] = await sql<DesignWait[]>`
-    SELECT f.key IS NOT NULL AS "fileOpen", o.name AS "otherFile"
+    SELECT f.key IS NOT NULL AS "fileOpen", COALESCE(f.paused, false) AS paused, o.name AS "otherFile"
     FROM jobs j
     JOIN design_reads r ON r.id = ANY (j.read_ids) AND r.state <> 'done'
     LEFT JOIN LATERAL (
-      SELECT file_key AS key FROM plugin_files p WHERE p.user_id = r.user_id AND p.file_key = r.file_key
+      SELECT file_key AS key, paused FROM plugin_files p WHERE p.user_id = r.user_id AND p.file_key = r.file_key
         AND p.seen_at > now() - make_interval(
           secs => CASE r.state WHEN 'reading' THEN ${READING_SECONDS}::int ELSE ${OPEN_SECONDS}::int END)) f ON true
     LEFT JOIN LATERAL (
@@ -56,21 +59,23 @@ export async function designWait(sql: Sql, jobId: string): Promise<DesignWait | 
 
 // ---------------------------------------------------------------- the plugin's side
 
-/** The plugin is open in this file. */
+/** The plugin is open in this file. `paused`: Figma has to be in front to load it. */
 export async function seePluginFile(
   sql: Sql,
   userId: number,
-  file: { key: string; name: string },
+  file: { key: string; name: string; paused?: boolean },
 ): Promise<void> {
   await sql`
-    INSERT INTO plugin_files (user_id, file_key, file_name) VALUES (${userId}, ${file.key}, ${file.name})
-    ON CONFLICT (user_id, file_key) DO UPDATE SET file_name = EXCLUDED.file_name, seen_at = now()`;
+    INSERT INTO plugin_files (user_id, file_key, file_name, paused)
+    VALUES (${userId}, ${file.key}, ${file.name}, ${file.paused ?? false})
+    ON CONFLICT (user_id, file_key) DO UPDATE
+    SET file_name = EXCLUDED.file_name, paused = EXCLUDED.paused, seen_at = now()`;
   await sql`DELETE FROM plugin_files WHERE user_id = ${userId} AND seen_at < now() - interval '1 day'`;
 }
 
 /**
  * The next frame to read in this file, or null. Only a plugin that is not reading asks, so a frame that is still
- * "reading" was left by a plugin that was closed: it is read again.
+ * "reading" was left by a plugin that was closed: it is read again. Each start is a step on the job's page.
  */
 export async function takeRead(
   sql: Sql,
@@ -84,7 +89,20 @@ export async function takeRead(
         AND EXISTS (SELECT 1 FROM jobs j WHERE r.id = ANY (j.read_ids) AND j.status = 'queued')
       ORDER BY r.created_at LIMIT 1 FOR UPDATE SKIP LOCKED)
     RETURNING id, node_id AS "nodeId"`;
-  return row ?? null;
+  if (!row) return null;
+  const jobs = await sql<Array<{ id: string; place: number; frames: number; state: string | null }>>`
+    SELECT j.id, array_position(j.read_ids, ${row.id}::uuid) AS place, cardinality(j.read_ids) AS frames,
+      (SELECT f->>'state' FROM jsonb_array_elements(j.request->'frames') f WHERE f->>'nodeId' = ${row.nodeId} LIMIT 1)
+        AS state
+    FROM jobs j WHERE ${row.id}::uuid = ANY (j.read_ids) AND j.status = 'queued'`;
+  for (const { id, place, frames, state } of jobs)
+    await appendLog(
+      sql,
+      id,
+      'step',
+      `reading frame ${place} of ${frames} from Figma${state ? ` (${state})` : ''}`,
+    );
+  return row;
 }
 
 /** The frame a plugin is reading, or null when it is not (any more) this person's to read. */

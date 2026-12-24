@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { Shot } from '@/lib/shot';
 import { button } from '@/lib/ui';
-import type { JobStatusView } from './status';
+import { designSays, type JobStatusView } from './status';
 
 export interface Line {
   seq: number;
@@ -32,6 +32,9 @@ const colour: Record<string, string> = {
   failed: 'text-red-700',
   cancelled: 'text-slate-500',
 };
+
+/** What the person has to do now. */
+const note = 'rounded-md border border-amber-200 bg-amber-50 p-3';
 
 /** A line worth jumping to when the job did not end well. */
 const PROBLEM = /\b(error|exception|failed|stopped|refused|cannot|denied)\b/i;
@@ -114,11 +117,7 @@ export function Progress({
         <div className="flex items-start justify-between gap-4">
           <div>
             <p className={`text-lg font-semibold ${colour[status.status] ?? ''}`}>
-              {design
-                ? design.fileOpen
-                  ? 'Reading the design from Figma'
-                  : 'Waiting for your Figma'
-                : (said[status.status] ?? status.status)}
+              {design ? designSays(design) : (said[status.status] ?? status.status)}
               {!design && status.position ? ` (place ${status.position})` : ''}
             </p>
             {status.status === 'running' && status.step && (
@@ -172,10 +171,19 @@ export function Progress({
         )}
         {design && !design.fileOpen && <OpenPlugin otherFile={design.otherFile} />}
         {design?.fileOpen && (
-          <p className="mt-3 text-sm text-slate-500">
-            Keep the plugin open in Figma until this is done. The first screen of a big file can take 3
-            minutes.
-          </p>
+          <div role="status" className={`mt-3 text-sm ${design.paused ? note : 'text-slate-500'}`}>
+            {design.paused ? (
+              <>
+                <p className="font-medium">Bring Figma to the front for about a minute</p>
+                <p>
+                  It loads the file only while you can see it. The plugin says when it is ready, and then you
+                  can go to other windows.
+                </p>
+              </>
+            ) : (
+              <p>Keep the plugin open in Figma until this is done. Other windows may cover it.</p>
+            )}
+          </div>
         )}
         {steps.length === 0 && !design && status.status === 'queued' && (
           <p className="mt-3 text-sm text-slate-500">
@@ -224,7 +232,7 @@ export function Progress({
 /** The plugin is not open in the design's file. The job goes on by itself once it is. */
 function OpenPlugin({ otherFile }: { otherFile: string | null }) {
   return (
-    <div role="status" className="mt-3 rounded-md border border-amber-200 bg-amber-50 p-3 text-sm">
+    <div role="status" className={`mt-3 text-sm ${note}`}>
       <p className="font-medium">Open the plugin in this design&rsquo;s file</p>
       {otherFile && (
         <p className="mt-1">It is open in &ldquo;{otherFile}&rdquo;, but the link is from another file.</p>

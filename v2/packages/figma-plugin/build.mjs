@@ -8,13 +8,17 @@ const here = import.meta.dirname;
 const twin = dirname(dirname(fileURLToPath(import.meta.resolve('@design-twin/dtwin/figma-plugin/code.js'))));
 const dist = join(here, 'dist');
 await mkdir(dist, { recursive: true });
-const [theirs, ours, page, pack] = await Promise.all([
+const [theirs, exports, ours, page, pack] = await Promise.all([
   readFile(join(twin, 'figma-plugin', 'code.js'), 'utf8'),
+  readFile(join(here, 'src', 'export.js'), 'utf8'),
   readFile(join(here, 'src', 'main.js'), 'utf8'),
   readFile(join(here, 'src', 'ui.html'), 'utf8'),
   readFile(join(here, 'src', 'pack.js'), 'utf8'),
 ]);
-await writeFile(join(dist, 'code.js'), `${theirs}\n${ours}`);
+// Every export goes through ours, which also works while other windows cover Figma.
+const code = theirs.replace(/\b(node|n)\.exportAsync\(/g, 'uimExport($1, ');
+if (code === theirs || /\.exportAsync\(/.test(code)) throw new Error("Design Twin's exports have changed");
+await writeFile(join(dist, 'code.js'), `${exports}\n${code}\n${ours}`);
 // The window is one file, so pack.js goes inside it.
 const place = '/* pack.js goes here */';
 if (!page.includes(place)) throw new Error('ui.html has no place for pack.js');

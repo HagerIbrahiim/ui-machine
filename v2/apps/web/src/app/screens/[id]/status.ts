@@ -11,6 +11,14 @@ export interface JobStatusView {
   design: DesignWait | null;
 }
 
+/** In the words of the job's page and of the list of screens. */
+export const designSays = (design: DesignWait): string =>
+  !design.fileOpen
+    ? 'Waiting for your Figma'
+    : design.paused
+      ? 'Waiting for Figma to be in front'
+      : 'Reading the design from Figma';
+
 export function statusOf(
   job: JobRow & { position: number | null },
   design: DesignWait | null,

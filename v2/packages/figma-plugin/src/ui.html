@@ -114,6 +114,17 @@
       main({ type: 'bridge', id, cmd, args });
     });
 
+  // Wakes exports that Figma leaves waiting while other windows cover it. A worker's timer is not slowed down then.
+  const clock = new Worker(URL.createObjectURL(new Blob(['setInterval(() => postMessage(0), 250)'])));
+  clock.onmessage = () => document.hidden && main({ type: 'uim-tick' });
+
+  let loading;
+  const loadFile = () =>
+    new Promise((resolve, reject) => {
+      loading = { resolve, reject };
+      main({ type: 'uim-load' });
+    });
+
   onmessage = (event) => {
     const m = event.data.pluginMessage;
     if (!m) return;
@@ -121,6 +132,10 @@
       const wait = open.get(m.id);
       open.delete(m.id);
       if (wait) m.ok ? wait.resolve(m.result) : wait.reject(new Error(m.error));
+    } else if (m.type === 'uim-tick') {
+      main({ type: 'uim-tick' });
+    } else if (m.type === 'uim-loaded') {
+      m.error ? loading.reject(new Error(m.error)) : loading.resolve();
     } else if (m.type === 'uim-key') {
       key = m.key;
       if (key) void work();
@@ -208,6 +223,8 @@
   $('site-button').onclick = () => main({ type: 'uim-open', url: `${SITE}/screens/new` });
 
   // ---- read the links people paste on the website
+  let loaded = false;
+
   async function work() {
     const mine = ++run;
     say();
@@ -215,6 +232,7 @@
     while (mine === run) {
       try {
         const file = await openFile();
+        if (!loaded) await loadPages(file);
         const { read } = await site('/api/plugin/next', { body: JSON.stringify(file) });
         say();
         if (read && mine === run) await readFrame(read, file);
@@ -230,33 +248,59 @@
     return { key: fileKey, name: file };
   }
 
-  async function readFrame(read, file) {
-    let reading = true;
-    // The website shows that the plugin is still open.
+  /** Runs `job`, and tells the website meanwhile that the plugin is open, and if Figma has to be in view for it. */
+  async function busy(file, job) {
+    let going = true;
+    const still = () =>
+      site('/api/plugin/next', {
+        body: JSON.stringify({ ...file, reading: true, paused: !loaded && document.hidden }),
+      });
+    const seen = () => void still().catch(() => undefined);
+    document.addEventListener('visibilitychange', seen);
     void (async () => {
-      while (reading)
-        await site('/api/plugin/next', { body: JSON.stringify({ ...file, reading }) }).catch(() =>
-          sleep(5000),
-        );
+      while (going) await still().catch(() => sleep(5000));
     })();
+    try {
+      return await job();
+    } finally {
+      going = false;
+      document.removeEventListener('visibilitychange', seen);
+    }
+  }
+
+  /** Once per opening: Figma loads pages only while it is in view. After this, other windows may cover it. */
+  async function loadPages(file) {
+    $('busy').textContent = 'Getting this file ready. Keep Figma in front, a big file takes about a minute…';
+    try {
+      await busy(file, () => retryLostConnection(loadFile, sleep));
+      loaded = true;
+      $('busy').textContent = 'Ready. You can go to other windows now.';
+    } catch (e) {
+      $('busy').textContent = '';
+      throw e;
+    }
+  }
+
+  async function readFrame(read, file) {
     $('busy').textContent = 'Reading a frame…';
     try {
-      let frame;
-      try {
-        frame = await retryLostConnection(() => call('exportNode', { nodeId: read.nodeId }), sleep);
-      } catch (e) {
-        await site('/api/plugin/failed', { body: JSON.stringify({ id: read.id, error: e.message }) });
-        throw e;
-      }
-      const text = JSON.stringify(pack({ file, frames: [frame] }));
-      const zipped = new Blob([text]).stream().pipeThrough(new CompressionStream('gzip'));
-      await site(`/api/plugin/designs?read=${read.id}`, { body: await new Response(zipped).blob() });
+      const frame = await busy(file, async () => {
+        let frame;
+        try {
+          frame = await retryLostConnection(() => call('exportNode', { nodeId: read.nodeId }), sleep);
+        } catch (e) {
+          await site('/api/plugin/failed', { body: JSON.stringify({ id: read.id, error: e.message }) });
+          throw e;
+        }
+        const text = JSON.stringify(pack({ file, frames: [frame] }));
+        const zipped = new Blob([text]).stream().pipeThrough(new CompressionStream('gzip'));
+        await site(`/api/plugin/designs?read=${read.id}`, { body: await new Response(zipped).blob() });
+        return frame;
+      });
       $('busy').textContent = `Read: ${frame.screenName}. Go on in your browser.`;
     } catch (e) {
       $('busy').textContent = '';
       throw e;
-    } finally {
-      reading = false;
     }
   }
 

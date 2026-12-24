@@ -1,5 +1,5 @@
 import 'server-only';
-import type { Sql } from '@uim/store';
+import { designWait, type DesignWait, type Sql } from '@uim/store';
 
 export interface ScreenRow {
   id: string;
@@ -11,13 +11,18 @@ export interface ScreenRow {
   reason: string | null;
   createdAt: Date;
   prUrl: string | null;
+  /** Set while the job waits for its design from the requester's Figma. */
+  design: DesignWait | null;
 }
 
 /** The user's own jobs ("My screens"), newest first. */
 export async function myScreens(sql: Sql, userId: number): Promise<ScreenRow[]> {
-  return sql<ScreenRow[]>`
+  const rows = await sql<Array<Omit<ScreenRow, 'design'>>>`
     SELECT j.id, j.request->>'screenName' AS "screenName", p.repo, p.provider, j.status, j.step, j.reason,
            j.created_at AS "createdAt", j.result->>'prUrl' AS "prUrl"
     FROM jobs j JOIN projects p ON p.id = j.project_id
     WHERE j.user_id = ${userId} ORDER BY j.created_at DESC LIMIT 30`;
+  return Promise.all(
+    rows.map(async (r) => ({ ...r, design: r.status === 'queued' ? await designWait(sql, r.id) : null })),
+  );
 }
