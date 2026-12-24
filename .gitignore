@@ -23,3 +23,6 @@ node_modules/
 # --- IDE ---
 .idea/
 *.iml
+
+# Large public files, kept on the PC to build an image without downloading them
+v2/images/build-compose/downloads/*.jar
