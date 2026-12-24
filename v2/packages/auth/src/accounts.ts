@@ -107,7 +107,8 @@ export async function disconnect(sql: Sql, userId: number, provider: ProviderId)
 /**
  * The user's token for a provider, refreshed when it would expire within `minValidMs` (default 5 minutes; a
  * job asks for its whole run). null when the user has no account there. A refused refresh marks the saved
- * login expired, so the page can ask to connect again.
+ * login expired, so the page can ask to connect again. When the provider does not answer, nothing changes and
+ * ProviderUnavailableError goes to the caller.
  *
  * The refresh runs with the account row locked: the website and the workers may need the same token at the
  * same moment, and GitHub refresh tokens work only once.
@@ -162,7 +163,8 @@ export async function providerToken(
     let fresh: Tokens;
     try {
       fresh = await provider.refresh(saved.refreshToken);
-    } catch {
+    } catch (e) {
+      if (!(e instanceof ProviderAuthError)) throw e;
       await tx`UPDATE accounts SET access_expires_at = now() WHERE user_id = ${userId} AND provider = ${provider.id}`;
       refused = true;
       return null;

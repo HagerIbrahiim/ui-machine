@@ -1,6 +1,7 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   ProviderAuthError,
+  ProviderUnavailableError,
   bitbucketProvider,
   checkFullName,
   githubProvider,
@@ -35,6 +36,54 @@ const options = (fetch: Fetch) => ({
   clientSecret: 'secret',
   redirectUri: 'http://localhost:3000/cb',
   fetch,
+});
+
+describe('when a provider refuses or does not answer', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.useRealTimers();
+  });
+
+  /** The login library calls the global fetch. */
+  const refreshWith = (answer: () => Promise<Response>) => {
+    vi.stubGlobal('fetch', answer);
+    return bitbucketProvider(options(fetch)).refresh('old');
+  };
+  const json = (status: number, body: unknown) => async () => new Response(JSON.stringify(body), { status });
+
+  it('asks to connect again only when the refresh is refused', async () => {
+    await expect(refreshWith(json(400, { error: 'invalid_grant' }))).rejects.toThrow(ProviderAuthError);
+    await expect(refreshWith(json(401, {}))).rejects.toThrow(ProviderAuthError);
+  });
+
+  it('does not blame the login when the refresh gets no real answer', async () => {
+    const offline = async () => {
+      throw new TypeError('fetch failed');
+    };
+    await expect(refreshWith(offline)).rejects.toThrow(ProviderUnavailableError);
+    await expect(refreshWith(json(503, {}))).rejects.toThrow(ProviderUnavailableError);
+  });
+
+  it('stops waiting for a refresh that never answers', async () => {
+    vi.useFakeTimers();
+    const waiting = expect(refreshWith(() => new Promise(() => {}))).rejects.toThrow(
+      ProviderUnavailableError,
+    );
+    await vi.advanceTimersByTimeAsync(60_000);
+    await waiting;
+  });
+
+  it('says the provider is unavailable for a broken answer, and gives every read a time limit', async () => {
+    const signals: unknown[] = [];
+    const down: Fetch = async (_url, init) => {
+      signals.push(init?.signal);
+      return new Response('<html>', { status: signals.length === 1 ? 503 : 200 });
+    };
+    const bb = bitbucketProvider(options(down));
+    await expect(bb.user('t')).rejects.toThrow(ProviderUnavailableError);
+    await expect(bb.user('t')).rejects.toThrow(ProviderUnavailableError);
+    expect(signals.every((s) => s instanceof AbortSignal)).toBe(true);
+  });
 });
 
 describe('GitHub (GitHub App)', () => {

@@ -1,5 +1,6 @@
 import {
   ProviderAuthError,
+  ProviderUnavailableError,
   type Permission,
   type ProviderId,
   type ProviderUser,
@@ -18,6 +19,8 @@ export class FakeProvider implements RepoProvider {
   readonly access = new Map<string, Map<string, Permission>>();
   readonly repoBranches = new Map<string, string[]>();
   calls = 0;
+  /** true: the provider answers nothing. */
+  down = false;
   private n = 0;
 
   constructor(readonly id: ProviderId) {
@@ -49,6 +52,7 @@ export class FakeProvider implements RepoProvider {
   }
 
   async refresh(refreshToken: string) {
+    this.mustBeUp();
     const old = refreshToken.replace(/^refresh-/, '');
     const userId = this.tokens.get(old);
     if (!userId) throw new ProviderAuthError(this.id);
@@ -61,8 +65,13 @@ export class FakeProvider implements RepoProvider {
     };
   }
 
+  private mustBeUp(): void {
+    if (this.down) throw new ProviderUnavailableError(this.id, 'down');
+  }
+
   private who(token: string): string {
     this.calls++;
+    this.mustBeUp();
     const id = this.tokens.get(token);
     if (!id) throw new ProviderAuthError(this.id);
     return id;

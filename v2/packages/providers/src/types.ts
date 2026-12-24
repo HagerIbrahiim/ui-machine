@@ -51,9 +51,27 @@ export class ProviderAuthError extends Error {
   }
 }
 
+/** The provider gave no usable answer (offline, too slow, or broken). The saved login is still good. */
+export class ProviderUnavailableError extends Error {
+  constructor(
+    readonly provider: ProviderId,
+    reason: string,
+    options?: ErrorOptions,
+  ) {
+    super(`${provider} did not answer (${reason}); try again in a minute`, options);
+    this.name = 'ProviderUnavailableError';
+  }
+}
+
 export type Fetch = typeof fetch;
 
-/** A JSON GET with the user's token. 401 → ProviderAuthError, 404 → null. */
+/** How long to wait for an answer: a page must not hang because GitHub or Bitbucket does. */
+export const ANSWER_MS = 15_000;
+
+/**
+ * A JSON GET with the user's token. 401 → ProviderAuthError, 403 and 404 → null, no usable answer →
+ * ProviderUnavailableError.
+ */
 export async function getJson<T>(
   fetchFn: Fetch,
   provider: ProviderId,
@@ -61,6 +79,8 @@ export async function getJson<T>(
   token: string,
   extraHeaders: Record<string, string> = {},
 ): Promise<T | null> {
+  const unavailable = (cause: unknown) =>
+    new ProviderUnavailableError(provider, (cause as Error).message, { cause });
   const res = await fetchFn(url, {
     headers: {
       authorization: `Bearer ${token}`,
@@ -68,11 +88,16 @@ export async function getJson<T>(
       'user-agent': 'ui-machine',
       ...extraHeaders,
     },
+    signal: AbortSignal.timeout(ANSWER_MS),
+  }).catch((e: unknown) => {
+    throw unavailable(e);
   });
   if (res.status === 401) throw new ProviderAuthError(provider);
   if (res.status === 404 || res.status === 403) return null;
-  if (!res.ok) throw new Error(`${provider} answered ${res.status} for ${new URL(url).pathname}`);
-  return (await res.json()) as T;
+  if (!res.ok) throw new ProviderUnavailableError(provider, `${res.status} for ${new URL(url).pathname}`);
+  return (await res.json().catch((e: unknown) => {
+    throw unavailable(e);
+  })) as T;
 }
 
 /** Repo names are passed into URLs: only allow what the providers allow. */
