@@ -181,7 +181,7 @@ export function Progress({
           })}
         </ol>
 
-        {steps.length > 0 && <Timeline steps={steps} live={live} done={status.status === 'done'} />}
+        {steps.length > 0 && <Timeline steps={steps} live={live} />}
         {design && !design.fileOpen && <OpenPlugin otherFile={design.otherFile} />}
         {design?.fileOpen && (
           <div

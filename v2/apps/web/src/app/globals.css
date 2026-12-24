@@ -294,11 +294,6 @@ summary,
     background-position: -200% 0;
   }
 }
-@keyframes flow {
-  from {
-    background-position: 0 200%;
-  }
-}
 @keyframes halo {
   70%,
   100% {
