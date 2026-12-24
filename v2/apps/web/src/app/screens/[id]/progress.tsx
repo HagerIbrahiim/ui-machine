@@ -9,6 +9,7 @@ import { burst } from '@/components/fx';
 import { Check, Close } from '@/components/icons';
 import { Pip, type Mood } from '@/components/pip';
 import { designSays, type JobStatusView } from './status';
+import { Timeline } from './timeline';
 
 export interface Line {
   seq: number;
@@ -180,28 +181,7 @@ export function Progress({
           })}
         </ol>
 
-        {steps.length > 0 && (
-          <ol className="mt-7 space-y-2 border-t border-line pt-6 text-sm">
-            {steps.map((s, i) => {
-              const current = live && i === steps.length - 1;
-              const warn = /^(FAILED|STOPPED|CANCELLED|WARNING)/.test(s.line);
-              return (
-                <li
-                  key={s.seq}
-                  className={`flex items-baseline gap-3 ${warn ? 'text-figma' : current ? '' : 'text-mist'}`}
-                >
-                  <span className="shrink-0 font-mono text-xs text-haze">{time(s.at)}</span>
-                  <span
-                    className={`h-2 w-2 shrink-0 rounded-full ${
-                      current ? 'animate-pulse bg-spark' : warn ? 'bg-figma' : 'bg-[#dcb1b8]'
-                    }`}
-                  />
-                  <span className={`min-w-0 break-words ${current ? 'font-semibold' : ''}`}>{s.line}</span>
-                </li>
-              );
-            })}
-          </ol>
-        )}
+        {steps.length > 0 && <Timeline steps={steps} live={live} done={status.status === 'done'} />}
         {design && !design.fileOpen && <OpenPlugin otherFile={design.otherFile} />}
         {design?.fileOpen && (
           <div

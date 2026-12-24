@@ -1,6 +1,8 @@
-import type { JobResult } from '@uim/core';
+import type { JobResult, StateMeasure } from '@uim/core';
 import { Card } from '@/lib/ui';
 import { Check } from '@/components/icons';
+import { Prose } from '@/components/markdown';
+import { checkOf, sectionsOf } from '@/lib/summary';
 
 /**
  * What came out, once the job ended: for each state the Figma design and the built screen in one picture
@@ -45,7 +47,7 @@ export function Result({ jobId, result }: { jobId: string; result: JobResult }) 
                   No picture: this state was not drawn.
                 </p>
               )}
-              {s.verdict !== 'pass' && s.headline && <p className="mt-2 text-xs text-mist">{s.headline}</p>}
+              {s.verdict !== 'pass' && <Comparison state={s} />}
             </figure>
           ))}
         </div>
@@ -55,14 +57,88 @@ export function Result({ jobId, result }: { jobId: string; result: JobResult }) 
           Top of each picture: Figma. Below it: the app. Click to open it full size.
         </p>
       )}
-      {decisions && (
-        <details className="mt-5" open>
-          <summary className="cursor-pointer text-sm font-semibold">What Claude decided on its own</summary>
-          <div className="mt-2 max-h-96 overflow-auto rounded-xl bg-ink-950/50 p-3 text-sm leading-6 whitespace-pre-wrap text-fog">
-            {decisions}
+      {decisions && <Notes text={decisions} />}
+    </Card>
+  );
+}
+
+/** What is still different, in words, and how much of the design the machine could compare at all. */
+function Comparison({ state }: { state: StateMeasure }) {
+  const { differences, measured } = checkOf(state);
+  const n = differences.length;
+  return (
+    <div className="mt-3 space-y-2 text-sm">
+      {measured && measured.some < measured.all && (
+        <p className="note note-warn">
+          The machine could measure only {measured.some} of {measured.all} layers. Compare the rest in the
+          picture.
+        </p>
+      )}
+      {n > 0 && (
+        <details>
+          <summary className="cursor-pointer font-semibold">
+            {n} measured {n === 1 ? 'difference' : 'differences'}
+          </summary>
+          <div className="prose mt-2">
+            <table>
+              <thead>
+                <tr>
+                  <th>Layer</th>
+                  <th>What</th>
+                  <th>Figma</th>
+                  <th>App</th>
+                </tr>
+              </thead>
+              <tbody>
+                {differences.map((d, i) => (
+                  <tr key={i} className={d.big ? 'font-semibold text-figma' : undefined}>
+                    <td>{d.layer}</td>
+                    <td>{d.what}</td>
+                    <td>{d.figma}</td>
+                    <td>{d.app}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
           </div>
         </details>
       )}
-    </Card>
+    </div>
+  );
+}
+
+/** Claude's closing message: the opening in full, then one line per part, opened on a click. */
+function Notes({ text }: { text: string }) {
+  const { intro, sections } = sectionsOf(text);
+  return (
+    <section className="mt-10">
+      <h3 className="mb-3 text-lg font-bold tracking-tight">Notes from Claude</h3>
+      {intro && <Prose>{intro}</Prose>}
+      {sections.length > 0 && (
+        <div className="mt-5 divide-y divide-line border-y border-line">
+          {sections.map((s, i) => (
+            <details key={i} className="group">
+              <summary className="flex cursor-pointer list-none items-center gap-3 py-3.5 font-semibold transition-colors hover:text-spark [&::-webkit-details-marker]:hidden">
+                <span
+                  aria-hidden
+                  className="text-spark transition-transform duration-300 group-open:rotate-90"
+                >
+                  ›
+                </span>
+                {s.title}
+                {s.points > 0 && (
+                  <span className="ml-auto text-sm font-normal text-haze">
+                    {s.points} {s.points === 1 ? 'point' : 'points'}
+                  </span>
+                )}
+              </summary>
+              <div className="pb-6 pl-5">
+                <Prose>{s.body}</Prose>
+              </div>
+            </details>
+          ))}
+        </div>
+      )}
+    </section>
   );
 }
