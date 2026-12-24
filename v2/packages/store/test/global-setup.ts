@@ -34,7 +34,8 @@ export default async function setup(): Promise<() => void> {
   process.env.UIM_TEST_DB_URL = `postgres://postgres:test@127.0.0.1:${port}/postgres`;
   return () => {
     try {
-      docker('rm', '-f', id);
+      // -v: the database's own volume goes too. Without it every run leaves about 50 MB in Docker.
+      docker('rm', '-f', '-v', id);
     } catch {
       // already gone
     }
