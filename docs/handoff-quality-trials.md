@@ -28,7 +28,8 @@ Do not repair the screen by hand: the next screen would have the same fault.
 | 10 | Many runs lost on setting up the theme | Mobil Care's `rules.md` has the full set-up | Seen (9 runs → 3) |
 | 11 | False "wrong colour" on a see-through card | Reported as "unmeasured" now | Tested in unit tests, not looked at in a trial |
 | 12 | The team's broken unit tests stopped the job | Only the drawing test is compiled | Seen |
-| 13 | First build took about an hour | Android build-tools are inside the image now | **Not seen:** no job was timed since |
+| 13 | First build took about an hour | Android build-tools are inside the image now | Seen (64 min → 8 min) |
+| 14 | A reused component was not measured inside, so its text lines stayed too tall and pushed the buttons out | Its texts are found by their words and measured (`src/match-texts.ts`) | Measured again on trial 3's own code: Gold went from 0 to 9 high differences. **Not seen in a new job yet** |
 
 ## The rules: four principles
 
@@ -69,6 +70,10 @@ Mobil Care's own rules are in `.ui-machine/` on its branch `ui/compose-upgrade`.
 **Read these numbers with care:**
 - Trial 2 has fewer differences **partly because fewer layers were measured**. Layers inside a reused component carry no
   tag. So look at the picture yourself; do not trust "0 high" alone.
+- **Why the PoC looked identical and trial 3 did not.** Same card. The PoC wrote it from scratch, so 33 of 34 layers had a
+  tag; the measurements then found 8 high differences, and Claude fixed them. In trial 3 Claude reused the app's card, and
+  our own instructions said that its inside "stays unmeasured, and that is fine": 3 of 29. Nothing told it that the text
+  lines were too tall. Reuse is right for the code, but it must never switch the measuring off.
 - Trial 2 changed the model, the rules and the module (`app` → `single_owner`) together. We cannot say how much each helped.
 - Both trials are the same screen. The rules were improved while looking at it, so **a different screen is the real test**.
 
@@ -83,8 +88,9 @@ Local copies, on the user's PC only (company data, never commit them):
 2. **Pictures that load later** (avatar, truck) are empty in the render. Look at them on a phone.
 3. **Shared files.** Trial 2 changed `MobilBaseButton` (new `minHeight`) and `SpotlightModifier` (does nothing in a
    preview). Small, but someone in the team must review such changes.
-4. **The first build's time** with the new image.
-5. **A design sent from the Figma plugin** has not been built into a screen yet.
+4. **Icons and pictures inside a reused component** are still not measured (texts are). In trial 3 the badge sat on the wrong
+   side of the photo and only the eye saw it.
+5. **Figma stops answering while its window is fully covered.** Keep it visible until the frames are read.
 6. **Private build values** are not saved on the site for the Bitbucket project. If the first build fails for them, the
    user types them on the project's page. Never ask for them in chat.
 7. **For the Mobil Care team:** two test files in `single_owner` (`ResolveHomeSingleTutorialUseCaseTest`,
@@ -94,8 +100,8 @@ Local copies, on the user's PC only (company data, never commit them):
 
 1. Check: 8 GB or more free on C (the worker refuses less), Docker open, no other big build running.
 2. The user connects Figma once: `http://localhost:3000/figma-plugin`.
-3. In Figma: select the frame → UI Machine plugin → **Send**.
-4. On the site: project `trianglz/mobil_care`, base branch `ui/compose-upgrade`, and the module the screen belongs to.
+3. Keep the UI Machine plugin open in Figma, with the Figma window visible: it reads the frames by itself after step 4.
+4. On the site: paste the links of the frames, project `trianglz/mobil_care`, base branch `ui/compose-upgrade`, and the module the screen belongs to.
 5. Keep the PC and Docker open until the pull request is there.
 
 Good screens to try next, one of each:
@@ -129,6 +135,7 @@ test, and note it in the log below.
 |---|---|---|---|---|---|---|---|---|---|
 | 2026-12-23 | NewHome (trial 1) | Sonnet 5.5 | 7 | 25 | 9 | 65/70 | 1 / 19 | Bottom bar and wallet card built again | `56681e0` |
 | 2026-12-23 | NewHome (trial 2) | Opus 5.5 | 64 | 82 | 3 | 23/62 | 0 / 12 | Slow first build; wallet card differs from Figma | `f167505` (build only) |
+| 2026-12-24 | Mobilawy home card, Classic + Gold ([PR 1017](https://bitbucket.org/trianglz/mobil_care/pull-requests/1017), not good enough to merge) | Opus | 8 | 37 | 6 | 3/30, 3/29 | 0 / 2 each, **not true**: hardly anything was measured | Text lines too tall (`Trim.None`), so the card grew and the buttons were cut; badge on the wrong side; Arabic plural forms lost | `458a304` (measuring, line style check, plurals); badge still open |
 | | | | | | | | | | |
 
 ## Working rules from the user
