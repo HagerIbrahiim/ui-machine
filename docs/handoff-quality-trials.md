@@ -125,6 +125,7 @@ test, and note it in the log below.
 | 2026-12-23 | NewHome (trial 1) | Sonnet 5.5 | 7 | 25 | 9 | 65/70 | 1 / 19 | Bottom bar and wallet card built again | `56681e0` |
 | 2026-12-23 | NewHome (trial 2) | Opus 5.5 | 64 | 82 | 3 | 23/62 | 0 / 12 | Slow first build; wallet card differs from Figma | `f167505` (build only) |
 | 2026-12-24 | Mobilawy home card, Classic + Gold ([PR 1017](https://bitbucket.org/trianglz/mobil_care/pull-requests/1017), not good enough to merge) | Opus | 8 | 37 | 6 | 3/30, 3/29 | 0 / 2 each, **not true**: hardly anything was measured | Text lines too tall (`Trim.None`), so the card grew and the buttons were cut; badge on the wrong side; Arabic plural forms lost | `458a304` (measuring, line style check, plurals); badge still open |
+| 2026-12-25 | Mobilawy home card, Classic + Gold, on `ui/release-16-trial`, no notes ([PR 1018](https://bitbucket.org/trianglz/mobil_care/pull-requests/1018)) | Opus | 2.5 | 29 | 5 | 32/34, 32/34 | 0 / 6 each (PoC: 33/34 and 29/30, 1 / 6 each) | On the PoC's level. Chose a new card in the single owner home and kept the old widget elsewhere. Open: size names borrowed from other features, Figma ids in app code, the changed `single_owner` module was not compiled by the machine (compiled by hand: it builds) | `e5725a0` (a crash on older Compose, found by the try before this one) |
 | | | | | | | | | | |
 
 ## Working rules from the user
