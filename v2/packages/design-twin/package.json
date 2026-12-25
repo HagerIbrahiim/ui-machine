@@ -8,7 +8,6 @@
   },
   "dependencies": {
     "@design-twin/dtwin": "0.2.0",
-    "@uim/core": "*",
-    "tar": "^7.0.0"
+    "@uim/core": "*"
   }
 }

@@ -16,7 +16,7 @@ import {
   type Sandbox,
 } from '@uim/core';
 import { parseAgentStream } from './agent-stream.ts';
-import { CLAUDE_DIR, claudeEnv as claudeBoxEnv } from './claude-login.ts';
+import { CLAUDE_DIR, claudeEnv } from './claude-login.ts';
 import { removeLeftovers } from './leftovers.ts';
 
 export { parseAgentStream } from './agent-stream.ts';
@@ -67,7 +67,7 @@ export class DockerSandbox implements Sandbox {
   }
 
   async start(opts: Parameters<Sandbox['start']>[0]): Promise<JobBoxes> {
-    const { jobId, adapter, secrets, claudeEnv, claudeVolume } = opts;
+    const { jobId, adapter, secrets, claudeVolume } = opts;
     const o = this.o;
     const name = `uim-${jobId}`.toLowerCase().replace(/[^a-z0-9_.-]/g, '-');
     // The worker joins every running job's network, where each build box is called `build`. So the worker
@@ -154,8 +154,7 @@ export class DockerSandbox implements Sandbox {
         Cmd: ['sleep', 'infinity'],
         WorkingDir: AGENT_REPO_DIR,
         Env: [
-          ...Object.entries(claudeEnv).map(([k, v]) => `${k}=${v}`),
-          ...claudeBoxEnv(o.egressPort),
+          ...claudeEnv(o.egressPort),
           `NO_PROXY=${BUILD_ALIAS}`,
           `BUILD_URL=http://${BUILD_ALIAS}:${BUILD_SERVER_PORT}`,
           `BUILD_TOKEN=${token}`,
@@ -167,9 +166,7 @@ export class DockerSandbox implements Sandbox {
           Mounts: [
             sub('repo', AGENT_REPO_DIR, false),
             sub('out', AGENT_OUT_DIR, true),
-            ...(claudeVolume
-              ? [{ Type: 'volume' as const, Source: claudeVolume, Target: CLAUDE_DIR, ReadOnly: false }]
-              : []),
+            { Type: 'volume' as const, Source: claudeVolume, Target: CLAUDE_DIR, ReadOnly: false },
           ],
           NetworkMode: name,
           Memory: 4 * 1024 ** 3,
@@ -186,7 +183,7 @@ export class DockerSandbox implements Sandbox {
       }
       await build.start();
       await agent.start();
-      if (claudeVolume) await keepOnlyLogin(agent);
+      await keepOnlyLogin(agent);
       await waitForBuildBox();
       const clock = new BuildClock();
       clockTimer = setInterval(

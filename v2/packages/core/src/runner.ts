@@ -4,7 +4,17 @@ import { CancelledError, StopError, UsageLimitError } from './errors.ts';
 import { forbiddenChanges } from './forbidden.ts';
 import { faultsOf } from './gate.ts';
 import { figmaFileKey, guessLocale, slug, validateFrames } from './frames.ts';
-import { addsClaudeLogin, changedPaths, cloneBranch, excludeLocally, git, pushFilesToBranch, renewCredentials, restoreFiles, saveFiles } from './git.ts';
+import {
+  addsClaudeLogin,
+  changedPaths,
+  cloneBranch,
+  excludeLocally,
+  git,
+  pushFilesToBranch,
+  renewCredentials,
+  restoreFiles,
+  saveFiles,
+} from './git.ts';
 import type { Logger } from './logger.ts';
 import { buildFixPrompt, buildPrompt } from './prompt.ts';
 import { pullRequestBody, renderText } from './report.ts';
@@ -21,7 +31,7 @@ import type {
   ProjectInfo,
   RenderOutcome,
   Sandbox,
-  SecretsBox,
+  ProjectSecrets,
   StateMeasure,
 } from './types.ts';
 
@@ -34,13 +44,12 @@ export interface RunnerDeps {
   design: DesignSource;
   adapters: readonly Adapter[];
   sandbox: Sandbox;
-  secrets: SecretsBox;
+  /** The project's build values. */
+  secrets: ProjectSecrets;
   claude: ClaudeAuth;
   log: Logger;
   /** Where this job's folder is created: `<jobsRoot>/<job id>/`. */
   jobsRoot: string;
-  /** The Figma file the design source has open (shared machine account). */
-  openFigmaFileKey?: () => Promise<string | null>;
   /** Aborted to cancel the job (a user, or the time limit). Its reason is the message shown. */
   signal?: AbortSignal;
 }
@@ -76,18 +85,7 @@ export async function runJob(req: JobRequest, deps: RunnerDeps): Promise<JobResu
   try {
     step('started');
     const frames = validateFrames(req.frames);
-    const wanted = figmaFileKey(req.figmaUrl);
-    if (!wanted) throw new StopError('the Figma link is not a Figma design link.');
-    if (deps.openFigmaFileKey) {
-      const open = await deps.openFigmaFileKey().catch((e: Error) => {
-        throw new StopError(
-          `the Figma box cannot be reached (${e.message}). Ask the machine's admin to check it.`,
-        );
-      });
-      if (open !== null && open !== wanted) {
-        throw new StopError('this link is from another Figma file than the one the machine has open.');
-      }
-    }
+    if (!figmaFileKey(req.figmaUrl)) throw new StopError('the Figma link is not a Figma design link.');
 
     // 1. A fresh folder and a clone of only the branch we need.
     const repoDir = join(deps.jobsRoot, req.id, 'repo');
@@ -150,8 +148,7 @@ export async function runJob(req: JobRequest, deps: RunnerDeps): Promise<JobResu
       jobId: req.id,
       adapter,
       project,
-      secrets: await deps.secrets.forProject(req.repo),
-      claudeEnv: await deps.claude.env(),
+      secrets: deps.secrets,
       claudeVolume: deps.claude.volume,
     });
     step('first build (the project must build before any change)');
@@ -202,7 +199,8 @@ export async function runJob(req: JobRequest, deps: RunnerDeps): Promise<JobResu
         `Claude stopped: ${agent.finalMessage.replace(/^\s*STOPPED:\s*/i, '').split('\n')[0]}`,
       );
     }
-    if ((await changedPaths(repoDir, baseSha)).length === 0) throw new StopError(`Claude changed nothing (exit code ${agent.exitCode}).`);
+    if ((await changedPaths(repoDir, baseSha)).length === 0)
+      throw new StopError(`Claude changed nothing (exit code ${agent.exitCode}).`);
 
     // 6. Measured again, without Claude, on the design data and measuring files the machine wrote.
     const running = boxes;
@@ -328,7 +326,16 @@ export async function runJob(req: JobRequest, deps: RunnerDeps): Promise<JobResu
     if (faults.length > 0) {
       const reason = `not finished: ${count(faults)} left after fixing. First: ${faults[0]}`;
       log.step(`STOPPED: ${reason}`);
-      return { status: 'stopped', reason, branch, prUrl: pr.url, states, decisions, costUsd, minutes: minutes() };
+      return {
+        status: 'stopped',
+        reason,
+        branch,
+        prUrl: pr.url,
+        states,
+        decisions,
+        costUsd,
+        minutes: minutes(),
+      };
     }
     return { status: 'done', branch, prUrl: pr.url, states, decisions, costUsd, minutes: minutes() };
   } catch (e) {

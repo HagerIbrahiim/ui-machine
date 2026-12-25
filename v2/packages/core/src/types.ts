@@ -170,9 +170,8 @@ export interface Sandbox {
     adapter: Adapter;
     project: ProjectInfo;
     secrets: ProjectSecrets;
-    claudeEnv: Record<string, string>;
     /** Volume with the requester's own Claude login. */
-    claudeVolume?: string;
+    claudeVolume: string;
   }): Promise<JobBoxes>;
 }
 
@@ -188,20 +187,14 @@ export interface ProjectSecrets {
   masked: string[];
 }
 
-export interface SecretsBox {
-  forProject(repo: string): Promise<ProjectSecrets>;
-}
-
 /** The values to mask in logs. */
 export function maskedValues(s: ProjectSecrets): string[] {
   return s.masked.map((n) => s.env[n]).filter((v): v is string => !!v);
 }
 
 export interface ClaudeAuth {
-  /** Environment for the agent box to log in to Claude. */
-  env(): Promise<Record<string, string>>;
-  /** Volume with a person's own login, instead of a token in `env`. */
-  volume?: string;
+  /** Volume with the requester's own Claude login. */
+  volume: string;
   /** Told when Claude refuses this login. */
   refused?(): Promise<void>;
 }

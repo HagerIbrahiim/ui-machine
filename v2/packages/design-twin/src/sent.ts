@@ -44,7 +44,7 @@ export function unpackFrame<F extends { assets?: Asset[] }>(frame: F, pictures: 
 
 /**
  * Design source for designs the requester's own Figma plugin read. It is written with Design Twin's own writer,
- * so the files are the same as when its command line reads the frame.
+ * so the files are the same as when Design Twin itself reads the frame.
  */
 export class SentDesignSource implements DesignSource {
   /** One loader per design, so only one is in memory at a time. */

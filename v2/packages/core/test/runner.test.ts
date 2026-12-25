@@ -26,7 +26,7 @@ interface Harness {
   remote: string;
   prs: PullRequestInput[];
   logs: string[];
-  sandboxCalls: Array<{ secrets: ProjectSecrets; claudeEnv: Record<string, string> }>;
+  sandboxCalls: Array<{ secrets: ProjectSecrets; claudeVolume: string }>;
   prompts: string[];
 }
 
@@ -56,12 +56,10 @@ function setup(
     adapters: [fakeAdapter(opts.adapter)],
     log: new MaskedLogger(masker, (kind, line) => logs.push(`${kind}: ${line}`)),
     secrets: {
-      forProject: async () => ({
-        env: { PRIVATE_LIBS_TOKEN: SECRET, LIBS_USER: 'mobilawy' },
-        masked: ['PRIVATE_LIBS_TOKEN'],
-      }),
+      env: { PRIVATE_LIBS_TOKEN: SECRET, LIBS_USER: 'mobilawy' },
+      masked: ['PRIVATE_LIBS_TOKEN'],
     },
-    claude: { env: async () => ({ CLAUDE_CODE_OAUTH_TOKEN: 'claude-token' }) },
+    claude: { volume: 'claude-of-the-requester' },
     git: {
       id: 'local',
       remoteUrl: async () => remote,
@@ -82,8 +80,8 @@ function setup(
       },
     },
     sandbox: {
-      start: async ({ jobId, project, secrets, claudeEnv }) => {
-        sandboxCalls.push({ secrets, claudeEnv });
+      start: async ({ jobId, project, secrets, claudeVolume }) => {
+        sandboxCalls.push({ secrets, claudeVolume });
         const outDir = join(jobsRoot, jobId, 'out');
         const boxes: JobBoxes = {
           firstBuild: async () => opts.firstBuild ?? { ok: true, states: [], log: 'ok' },
@@ -102,7 +100,13 @@ function setup(
                 sideBySidePng: `${f.state}/side-by-side.png`,
               };
             });
-            return { ok: true, states, log: '', review: opts.reviews?.[Math.min(renders++, opts.reviews.length - 1)] ?? [], tips: ['only for Claude'] };
+            return {
+              ok: true,
+              states,
+              log: '',
+              review: opts.reviews?.[Math.min(renders++, opts.reviews.length - 1)] ?? [],
+              tips: ['only for Claude'],
+            };
           },
           runAgent: async (prompt) => {
             prompts.push(prompt);
@@ -295,7 +299,7 @@ describe('runJob', () => {
     const result = await runJob(request(), h.deps);
 
     expect(h.sandboxCalls[0]!.secrets.env).toEqual({ PRIVATE_LIBS_TOKEN: SECRET, LIBS_USER: 'mobilawy' });
-    expect(JSON.stringify(h.sandboxCalls[0]!.claudeEnv)).not.toContain(SECRET);
+    expect(h.sandboxCalls[0]!.claudeVolume).toBe('claude-of-the-requester');
     expect(result.reason).toContain('Ask your team lead to add build secrets');
     expect(h.logs.join('\n')).not.toContain(SECRET);
     expect(h.logs.join('\n')).toContain('401 Unauthorized with ••••');
@@ -403,25 +407,6 @@ describe('runJob', () => {
       expect(sh(h.remote, 'branch', '--list', 'ui-machine/*')).toBe('');
     }
   }, 20_000); // three whole jobs
-
-  it('stops when the link is from another Figma file than the open one', async () => {
-    const h = setup();
-    h.deps.openFigmaFileKey = async () => 'OTHER';
-    const result = await runJob(request(), h.deps);
-    expect(result.reason).toContain('another Figma file');
-    expect(existsSync(join(h.deps.jobsRoot, 'job-20261220-abcdef'))).toBe(false);
-  });
-
-  it('stops with a clear reason when the Figma box is down', async () => {
-    const h = setup();
-    h.deps.openFigmaFileKey = async () => {
-      throw new Error('fetch failed');
-    };
-    const result = await runJob(request(), h.deps);
-    expect(result.reason).toBe(
-      "the Figma box cannot be reached (fetch failed). Ask the machine's admin to check it.",
-    );
-  });
 
   it('stops a cancelled job at once, removes its boxes and pushes nothing', async () => {
     const controller = new AbortController();

@@ -21,8 +21,3 @@ export class MaskedLogger implements Logger {
     this.sink('info', this.masker.mask(line));
   }
 }
-
-export function consoleSink(kind: 'step' | 'info', line: string): void {
-  const time = new Date().toISOString().slice(11, 19);
-  console.log(kind === 'step' ? `${time} ▶ ${line}` : `${time}   ${line}`);
-}

@@ -4,7 +4,6 @@ import {
   KeyRing,
   SecretStore,
   claudeAccount,
-  currentPause,
   enqueue,
   ensureProject,
   finishClaudeLogin,
@@ -107,14 +106,12 @@ describe.skipIf(!hasDb)('Worker', async () => {
     body: (w: Worker) => Promise<void>,
   ) {
     await sql`DELETE FROM jobs`;
-    await sql`DELETE FROM machine_pause`;
     const w = new Worker({
       sql,
       store,
       name: 'test',
       slots: 2,
       run,
-      alwaysMasked: ['claude-login-token'],
       timeLimitMs: 60_000,
       minFreeBytes: 0,
       freeBytes: async () => 1e12,
@@ -161,8 +158,9 @@ describe.skipIf(!hasDb)('Worker', async () => {
   it('gives the job its secrets, and stores logs with only real secrets masked', async () => {
     const run: JobRunner = async (_job, ctx) => {
       expect(ctx.secrets.env).toEqual({ AUTH_TOKEN: SECRET, LIBS_USER: 'mobilawy' });
+      ctx.maskAlso(['the-git-token']);
       ctx.log.step('building');
-      ctx.log.info(`folder mobilawy_wallet, token ${SECRET}, login claude-login-token`);
+      ctx.log.info(`folder mobilawy_wallet, token ${SECRET}, login the-git-token`);
       return done();
     };
     await withWorker(run, {}, async () => {
@@ -218,21 +216,6 @@ describe.skipIf(!hasDb)('Worker', async () => {
     });
   });
 
-  it('pauses every job on a usage limit and puts the job back', async () => {
-    const run: JobRunner = async () => {
-      throw new UsageLimitError('resets 3pm (Africa/Cairo)');
-    };
-    await withWorker(run, {}, async () => {
-      const id = await add();
-      const job = await waitFor(async () => {
-        const j = await getJob(sql, id);
-        return j?.status === 'queued' && j.attempt === 1 ? j : null;
-      });
-      expect(job.notBefore.getTime()).toBeGreaterThan(Date.now());
-      expect(await currentPause(sql)).toMatchObject({ reason: expect.stringContaining('usage limit') });
-    });
-  });
-
   it("pauses only the requester's jobs when their own usage limit is reached", async () => {
     const user = async (name: string) =>
       (await sql<Array<{ id: number }>>`INSERT INTO users (name) VALUES (${name}) RETURNING id::int`)[0]!.id;
@@ -254,7 +237,7 @@ describe.skipIf(!hasDb)('Worker', async () => {
       await waitFor(statusIs(sql, o, 'done'));
       expect(await getJob(sql, m)).toMatchObject({ status: 'queued', attempt: 1 });
       expect((await getJob(sql, m))!.reason).toContain('your Claude usage limit');
-      expect(await currentPause(sql)).toBeNull();
+      expect((await getJob(sql, m))!.notBefore.getTime()).toBeGreaterThan(Date.now());
     });
   });
 

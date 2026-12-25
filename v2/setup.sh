@@ -74,20 +74,16 @@ good 'Bitbucket secret saved'
 # ----------------------------------------------------------------------------------------------------
 step 'Claude'
 
-# Only jobs from the command line use this file, so it may be empty. Never overwrite one that is there.
-claude_file=$home/claude-token
-[ -e "$claude_file" ] || : > "$claude_file"
 good 'Nothing to do now: you connect your own Claude on the website, on the Accounts page'
 
 # ----------------------------------------------------------------------------------------------------
 step 'Writing v2/.env'
 
 slots=$(old UIM_SLOTS); min_free=$(old UIM_MIN_FREE_GB)
-known='UIM_HOME|CLAUDE_TOKEN_FILE|BITBUCKET_CLIENT_ID|GITHUB_CLIENT_ID|UIM_SLOTS|UIM_MIN_FREE_GB|UIM_USER_ID|UIM_GROUP_ID'
+known='UIM_HOME|BITBUCKET_CLIENT_ID|GITHUB_CLIENT_ID|UIM_SLOTS|UIM_MIN_FREE_GB|UIM_USER_ID|UIM_GROUP_ID'
 {
   echo '# Written by setup.sh. Paths and settings only: secret values live in UIM_HOME.'
   echo "UIM_HOME=$home"
-  echo "CLAUDE_TOKEN_FILE=$claude_file"
   echo "BITBUCKET_CLIENT_ID=$bitbucket_id"
   echo '# GitHub login is off on this machine.'
   echo 'GITHUB_CLIENT_ID='

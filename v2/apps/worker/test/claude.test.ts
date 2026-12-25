@@ -1,5 +1,4 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import type { ClaudeAuth } from '@uim/core';
 import { ClaudeLoginFailed } from '@uim/docker-boxes';
 import {
   KeyRing,
@@ -114,27 +113,20 @@ describe.skipIf(!hasDb)('Claude sign-ins', async () => {
   });
 
   describe('claudeFor', () => {
-    const machine: ClaudeAuth = { env: async () => ({ CLAUDE_CODE_OAUTH_TOKEN: 'machine' }) };
     const volume = (s: string) => `v-${s}`;
 
     it("uses the requester's own login and nothing else", async () => {
       const space = await startClaudeLogin(sql, mona);
       await finishClaudeLogin(sql, space, null);
-      const auth = await claudeFor(sql, { userId: mona }, false, machine, volume);
+      const auth = await claudeFor(sql, { userId: mona }, volume);
       expect(auth.volume).toBe(`v-${space}`);
-      expect(await auth.env()).toEqual({});
       await auth.refused!();
-      await expect(claudeFor(sql, { userId: mona }, false, machine, volume)).rejects.toThrow(
-        'Connect Claude again',
-      );
+      await expect(claudeFor(sql, { userId: mona }, volume)).rejects.toThrow('Connect Claude again');
     });
 
-    it('never falls back to the machine token for a website job', async () => {
-      await expect(claudeFor(sql, { userId: mona }, false, machine, volume)).rejects.toThrow(
-        'connect Claude',
-      );
-      await expect(claudeFor(sql, { userId: null }, true, machine, volume)).rejects.toThrow('no longer');
-      expect(await claudeFor(sql, { userId: null }, false, machine, volume)).toBe(machine);
+    it('stops when the requester has no Claude, or no account any more', async () => {
+      await expect(claudeFor(sql, { userId: mona }, volume)).rejects.toThrow('connect Claude');
+      await expect(claudeFor(sql, { userId: null }, volume)).rejects.toThrow('no longer');
       await markClaudeRefused(sql, 'unknown');
     });
   });

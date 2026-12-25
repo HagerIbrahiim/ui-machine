@@ -17,9 +17,9 @@ export const CHANNEL = {
 export interface JobRow {
   id: string;
   projectId: number;
-  /** Who asked on the website. null for a job from the command line. */
+  /** Who asked. null when their account is gone. */
   userId: number | null;
-  /** Its frames, read by the requester's own Figma plugin. Empty for a job from the command line. */
+  /** Its frames, read by the requester's own Figma plugin. */
   readIds: string[];
   requester: string;
   lockKey: string;
@@ -77,7 +77,7 @@ export async function enqueue(
 }
 
 /**
- * Takes the oldest ready job, or null. Ready means: queued, its time has come, the machine is not paused, no
+ * Takes the oldest ready job, or null. Ready means: queued, its time has come, no
  * job with the same lock key is running, its design is read, and its person is not paused and has no other job running. Two workers
  * never get the same job (SKIP LOCKED), and the unique indexes on running jobs settle the rare race between two
  * jobs of the same branch or person.
@@ -90,7 +90,6 @@ export async function takeNext(sql: Sql, worker: string): Promise<JobRow | null>
       WHERE id = (
         SELECT j.id FROM jobs j
         WHERE j.status = 'queued' AND j.not_before <= now()
-          AND NOT EXISTS (SELECT 1 FROM machine_pause p WHERE p.until > now())
           AND NOT EXISTS (SELECT 1 FROM jobs r WHERE r.lock_key = j.lock_key AND r.status IN ('running', 'cancel_requested'))
           AND NOT EXISTS (SELECT 1 FROM jobs r WHERE r.user_id = j.user_id AND r.status IN ('running', 'cancel_requested'))
           AND NOT EXISTS (SELECT 1 FROM design_reads d WHERE d.id = ANY (j.read_ids) AND d.state <> 'done')
@@ -174,10 +173,6 @@ export async function getJob(sql: Sql, id: string): Promise<(JobRow & { position
   return row ?? null;
 }
 
-export async function listJobs(sql: Sql, limit = 20): Promise<JobRow[]> {
-  return sql<JobRow[]>`SELECT ${COLUMNS(sql)} FROM jobs ORDER BY created_at DESC LIMIT ${limit}`;
-}
-
 /**
  * Jobs whose worker stopped sending heartbeats (it crashed or the PC restarted) go back to the queue.
  * After `maxAttempts` they fail instead, so a job that kills its worker cannot loop forever.
@@ -195,18 +190,4 @@ export async function recoverStale(sql: Sql, staleSeconds: number, maxAttempts =
     RETURNING id, status`;
   if (rows.some((r) => r.status === 'queued')) await sql.notify(CHANNEL.jobs, 'recovered');
   return rows.map((r) => r.id);
-}
-
-/** The whole machine waits until `until` (the machine's own Claude token, used by command line jobs, hit its limit). */
-export async function pauseMachine(sql: Sql, until: Date, reason: string): Promise<void> {
-  await sql`
-    INSERT INTO machine_pause (id, until, reason) VALUES (1, ${until}, ${reason})
-    ON CONFLICT (id) DO UPDATE SET until = GREATEST(machine_pause.until, EXCLUDED.until), reason = EXCLUDED.reason`;
-}
-
-export async function currentPause(sql: Sql): Promise<{ until: Date; reason: string } | null> {
-  const [row] = await sql<
-    Array<{ until: Date; reason: string }>
-  >`SELECT until, reason FROM machine_pause WHERE until > now()`;
-  return row ?? null;
 }

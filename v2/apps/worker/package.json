@@ -12,11 +12,9 @@
     "@uim/core": "*",
     "@uim/design-twin": "*",
     "@uim/docker-boxes": "*",
-    "@uim/git-local": "*",
     "@uim/providers": "*",
     "@uim/store": "*",
-    "tsx": "^4.23.16",
-    "@uim/cli": "*"
+    "tsx": "^4.23.16"
   },
   "bin": {
     "uim-worker": "./src/main.ts"

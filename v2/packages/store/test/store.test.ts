@@ -4,9 +4,7 @@ import {
   CHANNEL,
   KeyRing,
   SecretStore,
-  StoreSecretsBox,
   appendLog,
-  currentPause,
   deleteOldLogs,
   enqueue,
   ensureProject,
@@ -15,7 +13,6 @@ import {
   heartbeat,
   lockKeyFor,
   migrate,
-  pauseMachine,
   readLogs,
   recoverStale,
   requestCancel,
@@ -124,11 +121,8 @@ describe.skipIf(!hasDb)('store on PostgreSQL', async () => {
       const a = await ensureProject(sql, 'local', '/repos/a.git');
       const b = await ensureProject(sql, 'local', '/repos/b.git');
       await store.set(a.id, 'ONLY_A', 'value-of-a', 'secret', 'x');
-      const box = new StoreSecretsBox(sql, store, 'local');
-      expect((await box.forProject('/repos/b.git')).env).not.toHaveProperty('ONLY_A');
-      expect((await box.forProject('/repos/a.git')).env).toEqual({ ONLY_A: 'value-of-a' });
-      expect(await box.forProject('/repos/unknown.git')).toEqual({ env: {}, masked: [] });
-      expect(b.id).not.toBe(a.id);
+      expect((await store.forBuild(a.id)).env).toEqual({ ONLY_A: 'value-of-a' });
+      expect(await store.forBuild(b.id)).toEqual({ env: {}, masked: [] });
     });
   });
 
@@ -186,18 +180,14 @@ describe.skipIf(!hasDb)('store on PostgreSQL', async () => {
       expect((await getJob(sql, queued.id))!.reason).toBe('cancelled by ahmed');
     });
 
-    it('pauses the whole machine on a usage limit and resumes after', async () => {
+    it('leaves a job that must wait in the queue until its time comes', async () => {
       const p = await freshQueue();
       const r = request();
       await enqueue(sql, { projectId: p.id, provider: 'local', request: r });
       const job = (await takeNext(sql, 'w1'))!;
       await requeue(sql, job.id, new Date(Date.now() + 60_000), 'Claude usage limit');
-      await pauseMachine(sql, new Date(Date.now() + 60_000), 'Claude usage limit');
-      expect(await currentPause(sql)).toMatchObject({ reason: 'Claude usage limit' });
       expect(await takeNext(sql, 'w1')).toBeNull();
-      await sql`UPDATE machine_pause SET until = now() - interval '1 second'`;
       await sql`UPDATE jobs SET not_before = now() WHERE id = ${r.id}`;
-      expect(await currentPause(sql)).toBeNull();
       expect((await takeNext(sql, 'w1'))!).toMatchObject({ id: r.id, attempt: 2 });
     });
 

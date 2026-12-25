@@ -16,19 +16,14 @@ import {
 } from '@uim/store';
 import { SignIns } from './sign-ins.ts';
 
-/**
- * The Claude a job runs on. A website job uses only its requester's own login: with none it stops, and never
- * falls back to another one. The machine's own token is for command line jobs, which have no person.
- */
+/** The Claude a job runs on: only its requester's own login. With none the job stops. */
 export async function claudeFor(
   sql: Sql,
   job: Pick<JobRow, 'userId'>,
-  requesterGone: boolean,
-  machine: ClaudeAuth,
   volume: (space: string) => string,
 ): Promise<ClaudeAuth> {
-  if (requesterGone) throw new StopError('the person who asked for this screen no longer has an account.');
-  if (job.userId === null) return machine;
+  if (job.userId === null)
+    throw new StopError('the person who asked for this screen no longer has an account.');
   const account = await claudeAccount(sql, job.userId);
   if (!account) throw new StopError('connect Claude on the Accounts page, then run again.');
   if (account.refused)
@@ -36,7 +31,6 @@ export async function claudeFor(
       'Claude refused the login. Connect Claude again on the Accounts page, then run again.',
     );
   return {
-    env: async () => ({}),
     volume: volume(account.space),
     refused: () => markClaudeRefused(sql, account.space),
   };

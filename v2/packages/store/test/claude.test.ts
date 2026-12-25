@@ -135,7 +135,7 @@ describe.skipIf(!hasDb)('personal Claude', async () => {
     }
   });
 
-  it('does not limit command line jobs, which have no person', async () => {
+  it('does not limit jobs whose person has no account any more', async () => {
     await add();
     await add();
     expect(await takeNext(sql, 'w1')).not.toBeNull();

@@ -3,28 +3,8 @@
 # UIM_NAME (default uim) prefixes every container and volume, so a second copy can run on the same PC.
 # Build the images:   docker compose --profile images build
 # Start everything:   docker compose up -d
-# Use it:             docker compose run --rm cli enqueue --repo /repos/repo.git --figma "<link>" --frame 1:2=Won* --name "Card"
-#                     docker compose run --rm cli status | logs <job> --follow | cancel <job>
-#                     docker compose run --rm -it cli secrets set /repos/repo.git AUTH_TOKEN
 name: uim
 services:
-  # The machine's own Figma, only for jobs from the command line: docker compose --profile figma up -d figma
-  # Website jobs use the plugin in each person's own Figma.
-  figma:
-    profiles: [figma]
-    build: { context: .., dockerfile: v2/images/figma/Dockerfile }
-    image: uim-figma
-    shm_size: 1g
-    mem_limit: 4g
-    ulimits: { core: 1 }
-    ports: ['${FIGMA_SCREEN:-127.0.0.1:6080}:6080']
-    environment:
-      FIGMA_FILE_URL: '${FIGMA_FILE_URL:-}'
-      # Only this PC can open the screen.
-      VNC_PASSWORD: '${FIGMA_SCREEN_PASSWORD:-figma}'
-    volumes: ['figma-login:/home/app/.config']
-    restart: unless-stopped
-
   egress:
     build: { context: .., dockerfile: v2/images/egress/Dockerfile }
     image: uim-egress
@@ -50,16 +30,14 @@ services:
     build: { context: .., dockerfile: v2/images/worker/Dockerfile }
     image: uim-worker
     container_name: ${UIM_NAME:-uim}-worker
-    entrypoint: ['node', '--import', 'tsx', 'apps/worker/src/main.ts']
     init: true
     # Time to stop running jobs and put them back in the queue.
     stop_grace_period: 90s
     depends_on: { db: { condition: service_healthy } }
-    environment: &machine-env
+    environment:
       UIM_DATABASE_URL: postgres://uim@db:5432/uim
       UIM_DATABASE_PASSWORD_FILE: /run/secrets/db-password
       UIM_SECRETS_KEY_FILE: /run/secrets/secrets-key
-      UIM_CLAUDE_TOKEN_FILE: /run/secrets/claude-token
       # Which Claude model writes the UI (an alias such as opus or sonnet, or a full name).
       UIM_CLAUDE_MODEL: '${UIM_CLAUDE_MODEL-opus}'
       UIM_JOBS_ROOT: /jobs
@@ -69,8 +47,6 @@ services:
       # Each person's own Claude login, one volume per person.
       UIM_CLAUDE_VOLUME_PREFIX: ${UIM_NAME:-uim}-claude-
       UIM_GRADLE_RO_CACHE: '${GRADLE_CACHE:-}'
-      # The machine's own Figma box, for jobs from the command line.
-      UIM_FIGMA_BOX_URL: http://figma:7080
       UIM_SELF_CONTAINER: ${UIM_NAME:-uim}-worker
       UIM_SLOTS: '${UIM_SLOTS:-2}'
       UIM_MIN_FREE_GB: '${UIM_MIN_FREE_GB:-20}'
@@ -82,12 +58,10 @@ services:
       GITHUB_CLIENT_SECRET_FILE: /run/secrets/github-client-secret
       BITBUCKET_CLIENT_ID: '${BITBUCKET_CLIENT_ID:-}'
       BITBUCKET_CLIENT_SECRET_FILE: /run/secrets/bitbucket-client-secret
-    secrets: [db-password, secrets-key, claude-token, github-client-secret, bitbucket-client-secret]
-    volumes: &machine-volumes
+    secrets: [db-password, secrets-key, github-client-secret, bitbucket-client-secret]
+    volumes:
       - /var/run/docker.sock:/var/run/docker.sock
       - uim-jobs:/jobs
-      # Only for local test projects (the command line). Unset: an empty volume.
-      - '${TEST_REPO:-test-repo}:/repos/repo.git'
       - '${UIM_HOME:?set UIM_HOME in v2/.env}:/host-disk:ro'
     restart: unless-stopped
 
@@ -117,18 +91,6 @@ services:
     volumes: ['uim-jobs:/jobs:ro']
     restart: unless-stopped
 
-  # The command line: docker compose run --rm cli <command>
-  cli:
-    image: uim-worker
-    profiles: [cli]
-    depends_on: { db: { condition: service_healthy } }
-    environment:
-      <<: *machine-env
-      UIM_SELF_CONTAINER: ''
-      UIM_USER: '${UIM_USER:-}'
-    secrets: [db-password, secrets-key, claude-token]
-    volumes: *machine-volumes
-
   # Images the worker starts per job. Built only, never run by compose.
   build-compose:
     build: { context: .., dockerfile: v2/images/build-compose/Dockerfile }
@@ -143,15 +105,10 @@ services:
 secrets:
   db-password: { file: '${UIM_HOME}/db-password' }
   secrets-key: { file: '${UIM_HOME}/secrets-key' }
-  # Only for jobs from the command line. An empty file is fine: website jobs use each person's own Claude.
-  claude-token: { file: '${CLAUDE_TOKEN_FILE:?set CLAUDE_TOKEN_FILE in v2/.env}' }
   # The OAuth apps' secrets. An empty file turns that login off.
   github-client-secret: { file: '${UIM_HOME}/github-client-secret' }
   bitbucket-client-secret: { file: '${UIM_HOME}/bitbucket-client-secret' }
 
 volumes:
-  # The machine's own Figma login. Kept across restarts and rebuilds; deleting it means signing in again.
-  figma-login: { name: '${UIM_FIGMA_LOGIN_VOLUME:-${UIM_NAME:-uim}-figma-login}' }
   uim-db: { name: '${UIM_NAME:-uim}-db' }
   uim-jobs: { name: '${UIM_NAME:-uim}-jobs' }
-  test-repo: { name: '${UIM_NAME:-uim}-test-repo' }

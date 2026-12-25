@@ -1,7 +1,6 @@
-import type { ProjectSecrets, SecretsBox } from '@uim/core';
+import type { ProjectSecrets } from '@uim/core';
 import type { KeyRing } from './crypto.ts';
 import type { Sql } from './db.ts';
-import { findProject } from './projects.ts';
 
 export type SecretKind = 'secret' | 'plain';
 
@@ -78,19 +77,5 @@ export class SecretStore {
       );
     }
     return { env, masked: rows.filter((r) => r.kind === 'secret').map((r) => r.name) };
-  }
-}
-
-/** The core's SecretsBox, backed by the encrypted store. A project with no values builds with none. */
-export class StoreSecretsBox implements SecretsBox {
-  constructor(
-    private readonly sql: Sql,
-    private readonly store: SecretStore,
-    private readonly provider: string,
-  ) {}
-
-  async forProject(repo: string): Promise<ProjectSecrets> {
-    const project = await findProject(this.sql, this.provider, repo);
-    return project ? this.store.forBuild(project.id) : { env: {}, masked: [] };
   }
 }

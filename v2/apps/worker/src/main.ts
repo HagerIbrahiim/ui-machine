@@ -3,7 +3,7 @@ import { readdir, rm, statfs } from 'node:fs/promises';
 import { hostname } from 'node:os';
 import { join } from 'node:path';
 import { composeAdapter } from '@uim/adapter-compose';
-import { providerToken, providersFromEnv, type Providers } from '@uim/auth';
+import { deleteExpiredSessions, providerToken, providersFromEnv, type Providers } from '@uim/auth';
 import {
   StopError,
   forgetCredentials,
@@ -12,10 +12,7 @@ import {
   type DesignSource,
   type GitProvider,
 } from '@uim/core';
-import { DesignTwinSource } from '@uim/design-twin';
 import { ClaudeLoginBoxes, DockerSandbox } from '@uim/docker-boxes';
-import { LocalGitProvider } from '@uim/git-local';
-import { FileClaudeAuth } from '@uim/cli/local';
 import { ProviderAuthError, ProviderUnavailableError, repoGit, type ProviderId } from '@uim/providers';
 import {
   KeyRing,
@@ -53,8 +50,6 @@ async function main(): Promise<void> {
   const providers = providersFromEnv(new URL('http://localhost'));
   const timeLimitMs = Number(env('UIM_JOB_MINUTES', '90')) * 60_000;
   const jobsRoot = env('UIM_JOBS_ROOT', '/jobs');
-  // Only for command line jobs. Website jobs run on their requester's own Claude.
-  const machineClaude = new FileClaudeAuth(env('UIM_CLAUDE_TOKEN_FILE', '/run/secrets/claude-token'));
   const agentImage = env('UIM_AGENT_IMAGE', 'uim-agent');
   const egressContainer = env('UIM_EGRESS_CONTAINER', 'uim-egress');
   const egressPort = Number(env('UIM_EGRESS_PORT', '3128'));
@@ -65,8 +60,6 @@ async function main(): Promise<void> {
     volumePrefix: env('UIM_CLAUDE_VOLUME_PREFIX', 'uim-claude-'),
   });
   const claudeLogins = new ClaudeLogins({ sql, keys, boxes: claudeBoxes });
-  // Only for command line jobs. Website jobs use the plugin in their requester's Figma.
-  const machineFigma = new DesignTwinSource(env('UIM_FIGMA_BOX_URL', 'http://figma:7080'));
   const diskPath = env('UIM_DISK_CHECK_PATH', jobsRoot);
   const gradlePrefix = env('UIM_GRADLE_VOLUME_PREFIX', 'uim-gradle-w');
 
@@ -75,7 +68,6 @@ async function main(): Promise<void> {
     store,
     name: env('UIM_WORKER_NAME', hostname()),
     slots: Number(env('UIM_SLOTS', '2')),
-    alwaysMasked: await machineClaude.env().then(Object.values<string>, () => []),
     timeLimitMs,
     minFreeBytes: Number(env('UIM_MIN_FREE_GB', '20')) * 1e9,
     freeBytes: async () => {
@@ -85,15 +77,13 @@ async function main(): Promise<void> {
     run: async (job, ctx) => {
       // A job that runs again (after a restart) starts from a clean folder.
       if (job.attempt > 1) await removeJobFolder(jobsRoot, job.id);
-      let git: Awaited<ReturnType<typeof gitFor>>;
+      let git: GitProvider;
       let claude: ClaudeAuth;
-      let figma: DesignSource | null;
+      let design: DesignSource;
       try {
-        git = await gitFor(sql, keys, providers, job, jobsRoot, (t) => ctx.maskAlso([t]));
-        claude = await claudeFor(sql, job, git.website && job.userId === null, machineClaude, (s) =>
-          claudeBoxes.volume(s),
-        );
-        figma = figmaFor(sql, job);
+        git = await gitFor(sql, keys, providers, job, (t) => ctx.maskAlso([t]));
+        claude = await claudeFor(sql, job, (s) => claudeBoxes.volume(s));
+        design = figmaFor(sql, job);
       } catch (e) {
         if (!(e instanceof StopError)) throw e;
         ctx.log.step(`STOPPED: ${e.reason}`);
@@ -104,13 +94,11 @@ async function main(): Promise<void> {
           jobsRoot,
           log: ctx.log,
           signal: ctx.signal,
-          secrets: { forProject: async () => ctx.secrets },
-          design: figma ?? machineFigma,
-          git: git.provider,
+          secrets: ctx.secrets,
+          design,
+          git,
           adapters: [composeAdapter],
           claude,
-          // The machine's own box has one fixed file open.
-          openFigmaFileKey: figma ? undefined : () => machineFigma.openFileKey(),
           sandbox: new DockerSandbox({
             log: ctx.log,
             mask: ctx.mask,
@@ -159,23 +147,20 @@ async function main(): Promise<void> {
 }
 
 /**
- * How a job reaches its repo. CLI jobs use the local test copy. Website jobs use the requester's own
- * GitHub/Bitbucket token, asked for again at each use: a slow job outlives one, and the push comes last.
+ * How a job reaches its repo: with the requester's own GitHub/Bitbucket token, asked for again at each use.
+ * A slow job outlives one, and the push comes last.
  */
 async function gitFor(
   sql: Sql,
   keys: KeyRing,
   providers: Providers,
-  job: { id: string; projectId: number },
-  jobsRoot: string,
+  job: { id: string },
   onToken: (token: string) => void,
-): Promise<{ provider: GitProvider; website: boolean }> {
+): Promise<GitProvider> {
   const [row] = await sql<Array<{ provider: string; userId: number | null }>>`
     SELECT p.provider, j.user_id::int AS "userId" FROM jobs j JOIN projects p ON p.id = j.project_id
     WHERE j.id = ${job.id}`;
-  if (!row || row.provider === 'local') {
-    return { provider: new LocalGitProvider(join(jobsRoot, job.id, 'pull-request')), website: false };
-  }
+  if (!row || row.provider === 'local') throw new StopError('this project is not on GitHub or Bitbucket.');
   const id = row.provider as ProviderId;
   const label = id === 'github' ? 'GitHub' : 'Bitbucket';
   const provider = providers[id];
@@ -202,13 +187,10 @@ async function gitFor(
   };
   const first = await now(); // a login that does not work is told before the work starts
   return {
-    provider: {
-      id: first.id,
-      remoteUrl: async (repo) => (await now()).remoteUrl(repo),
-      openPullRequest: async (pr) => (await now()).openPullRequest(pr),
-      fileUrl: (...args) => first.fileUrl(...args),
-    },
-    website: true,
+    id: first.id,
+    remoteUrl: async (repo) => (await now()).remoteUrl(repo),
+    openPullRequest: async (pr) => (await now()).openPullRequest(pr),
+    fileUrl: (...args) => first.fileUrl(...args),
   };
 }
 
@@ -217,8 +199,9 @@ async function removeJobFolder(jobsRoot: string, id: string): Promise<void> {
   await rm(join(jobsRoot, id), { recursive: true, force: true });
 }
 
-/** Logs and job folders are kept 90 days after their job finished. */
+/** Logs and job folders are kept 90 days after their job finished. Logins that ran out go at once. */
 async function cleanOld(sql: Sql, jobsRoot: string): Promise<void> {
+  await deleteExpiredSessions(sql);
   await deleteOldLogs(sql, KEEP_DAYS);
   await deleteOldReads(sql, KEEP_DAYS);
   const old = new Set(

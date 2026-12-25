@@ -13,10 +13,3 @@ export async function ensureProject(sql: Sql, provider: string, repo: string): P
     RETURNING id::int, provider, repo`;
   return row!;
 }
-
-export async function findProject(sql: Sql, provider: string, repo: string): Promise<Project | null> {
-  const [row] = await sql<
-    Project[]
-  >`SELECT id::int, provider, repo FROM projects WHERE provider = ${provider} AND repo = ${repo}`;
-  return row ?? null;
-}

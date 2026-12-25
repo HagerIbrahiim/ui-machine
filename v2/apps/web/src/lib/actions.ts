@@ -151,7 +151,7 @@ export interface NewScreenState {
   error?: string;
 }
 
-/** The "New screen" form: checks everything again on the server, then queues the same job the CLI queues. */
+/** The "New screen" form: checks everything again on the server, then queues the job. */
 export async function createScreen(_prev: NewScreenState, formData: FormData): Promise<NewScreenState> {
   const user = await requireUser();
   const checked = checkNewScreen(formData);

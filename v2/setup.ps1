@@ -160,9 +160,6 @@ else { Stop-Setup 'The Bitbucket secret is needed to log in.' }
 # ---------------------------------------------------------------------------------------------------
 Step 'Claude'
 
-$claudeFile = Join-Path $uimHome 'claude-token'
-# Only jobs from the command line use this file, so it may be empty. Never overwrite one that is there.
-if (-not (Test-Path $claudeFile)) { Write-Private $claudeFile '' }
 Good 'Nothing to do now: you connect your own Claude and Figma on the website, on the Accounts page'
 
 # ---------------------------------------------------------------------------------------------------
@@ -173,7 +170,6 @@ $slots = if ($ramGb -ge 32) { 2 } else { 1 }
 $lines = @(
   '# Written by setup.ps1. Paths and settings only: secret values live in UIM_HOME.',
   "UIM_HOME=$uimHome",
-  "CLAUDE_TOKEN_FILE=$($claudeFile -replace '\\', '/')",
   "BITBUCKET_CLIENT_ID=$bbId",
   '# GitHub login is off on this machine.',
   'GITHUB_CLIENT_ID=',
@@ -182,7 +178,7 @@ $lines = @(
   "UIM_MIN_FREE_GB=$(if ($old['UIM_MIN_FREE_GB']) { $old['UIM_MIN_FREE_GB'] } else { 15 })"
 )
 # Keep any other setting a previous run or a person added.
-$known = 'UIM_HOME','CLAUDE_TOKEN_FILE','BITBUCKET_CLIENT_ID','GITHUB_CLIENT_ID','UIM_SLOTS','UIM_MIN_FREE_GB'
+$known = 'UIM_HOME','BITBUCKET_CLIENT_ID','GITHUB_CLIENT_ID','UIM_SLOTS','UIM_MIN_FREE_GB'
 foreach ($k in $old.Keys) { if ($known -notcontains $k) { $lines += "$k=$($old[$k])" } }
 [IO.File]::WriteAllLines($envFile, $lines)
 Good 'Wrote v2\.env'
