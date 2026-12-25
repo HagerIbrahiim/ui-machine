@@ -272,6 +272,18 @@ describe('rawToMeasured', () => {
     expect(got.nodes[0]!.unmeasured.backgroundColor).toContain('gradient');
   });
 
+  it('says why a size given in em is not measured, instead of guessing one', () => {
+    const raw2 = structuredClone(raw) as { nodes: Array<{ textStyle?: { fontSize: number | null } }> };
+    raw2.nodes[1]!.textStyle!.fontSize = null;
+    const got = rawToMeasured({ expected, expectedBytes: Buffer.from('x'), screen: SCREEN, raw: raw2 } as Parameters<typeof rawToMeasured>[0]) as {
+      nodes: Array<{ nodeId: string; styles: Record<string, unknown>; unmeasured: Record<string, string> }>;
+    };
+    const text = got.nodes.find((n) => n.nodeId === '1:3')!;
+    expect(text.styles.fontSize).toBeNull();
+    expect(text.unmeasured.fontSize).toContain('em');
+    expect(text.styles.fontWeight).toBe(600);
+  });
+
   it('reports a see-through colour that fits the design as that colour', () => {
     expect(m.nodes[0]!.styles.backgroundColor).toBe('rgba(0,69,161,0.102)');
     expect(m.nodes[0]!.styles.height).toBe(141.09);

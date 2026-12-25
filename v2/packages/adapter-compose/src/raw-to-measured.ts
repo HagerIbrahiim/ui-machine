@@ -20,7 +20,8 @@ export interface RawNode {
   bgSample?: string;
   text?: string;
   textStyle?: {
-    fontSize: number;
+    /** Null when the code gives it in em. */
+    fontSize: number | null;
     lineHeight: number | null;
     fontWeight: number;
     letterSpacing: number;
@@ -248,6 +249,7 @@ export function rawToMeasured(opts: {
         color: ts.color ? argbToRgb(ts.color) : null,
         text: rn.text ?? null,
       });
+      if (ts.fontSize === null) u.fontSize = 'the code gives the size in em, relative to a size the dump does not have';
       if (rn.textBox) s.textBox = { x: r2(rn.textBox.x), w: r2(rn.textBox.w) };
     } else {
       for (const k of ['fontSize', 'fontWeight', 'lineHeight', 'letterSpacing', 'color'])

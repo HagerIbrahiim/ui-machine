@@ -27,6 +27,7 @@ import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.SystemFontFamily
 import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.toSize
 import androidx.core.graphics.Insets
@@ -218,7 +219,7 @@ abstract class DesignTwinHarness {
             json.put(
                 "textStyle",
                 JSONObject()
-                    .put("fontSize", style.fontSize.value.toDouble() * fontScale)
+                    .put("fontSize", fontSizeSp(style.fontSize)?.times(fontScale) ?: JSONObject.NULL)
                     .put("systemFont", families.all(::isSystemFont))
                     .put("lineHeight", if (style.lineHeight.isSp) style.lineHeight.value.toDouble() * fontScale else JSONObject.NULL)
                     .put("fontWeight", style.fontWeight?.weight ?: 400)
@@ -240,10 +241,21 @@ abstract class DesignTwinHarness {
         return json
     }
 
+    /**
+     * Compose draws a text without a size at 14 sp. Newer versions report that size, older ones report "unspecified" (NaN).
+     * Null for a size in em: it depends on a size around it that cannot be read here.
+     */
+    private fun fontSizeSp(size: TextUnit): Double? = when {
+        size.isSp -> size.value.toDouble()
+        size.isEm -> null
+        else -> DEFAULT_FONT_SIZE
+    }
+
     /** True when no font was given, so Android draws its own instead of the app's. */
     private fun isSystemFont(family: FontFamily?): Boolean = family == null || family is SystemFontFamily
 
     private companion object {
         const val HARNESS_ROOT = "ui-machine-harness-root"
+        const val DEFAULT_FONT_SIZE = 14.0
     }
 }
