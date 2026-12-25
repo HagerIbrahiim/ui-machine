@@ -61,7 +61,8 @@ Show the job id and link to a simple job page (the full progress page is step 3)
 
 ## 2. What exists today (the POC)
 
-Read `docs/old-version-README.md` first. It explains the POC in detail. Short version:
+The POC was removed on 2026-12-25; commit `cca5a64` still has all its files, with `docs/old-version-README.md` to
+explain them. What v2 needs of it (Design Twin) is in `v2/vendor/design-twin`. Short version:
 
 - A developer pushes a `ui/*` branch with `ui-request.json` (one Figma link). The machine builds the screen in **Jetpack Compose**, measures it against Figma, fixes up to 8 times, and pushes code + a `ui-report/` folder back to the same branch.
 - Written in **Bash + Python + Kotlin**, in **2 Docker containers** (`figma/`, `builder/`), started by `compose.yaml`.

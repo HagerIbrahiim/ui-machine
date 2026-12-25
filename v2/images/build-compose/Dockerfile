@@ -1,8 +1,7 @@
 # The Compose adapter's build box: Android tools, the generic render harness, Design Twin's compare
 # scripts, and the build server. No secret is stored in this image: they arrive as env vars per job.
 #
-# The first four instructions are byte-identical to the POC's builder/Dockerfile on purpose: Docker then
-# reuses the POC's cached layers (several GB of Android SDK) instead of downloading them again.
+# Do not reword the first four instructions without a reason: Docker then downloads several GB of Android SDK again.
 FROM cimg/android:2025.04
 USER root
 RUN apt-get update && apt-get install -y --no-install-recommends python3-pil tini unzip \
@@ -32,7 +31,7 @@ RUN --mount=type=bind,source=v2/images/build-compose/downloads,target=/downloads
     || curl -fsSL --retry 5 -o "$D/$F" "https://repo1.maven.org/maven2/$P/$F"; } \
   && echo "${ANDROID_ALL_SHA512}  $D/$F" | sha512sum -c -
 ENV ANDROID_HOME=/home/circleci/android-sdk HARNESS_DIR=/opt/uim/harness DESIGN_TWIN_DIR=/opt/uim/design-twin
-COPY builder/plugin /opt/uim/design-twin
+COPY v2/vendor/design-twin /opt/uim/design-twin
 COPY v2/packages/adapter-compose/harness /opt/uim/harness
 WORKDIR /opt/uim/app
 COPY v2/package.json v2/package-lock.json ./
