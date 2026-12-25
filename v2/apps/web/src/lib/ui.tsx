@@ -2,7 +2,7 @@ import type { ReactNode } from 'react';
 import type { ProviderProblems } from '@uim/auth';
 import { ProviderMark } from '@/components/icons';
 
-export const tag = (provider: string) =>
+const tag = (provider: string) =>
   provider === 'github' ? 'GitHub' : provider === 'bitbucket' ? 'Bitbucket' : provider;
 
 export function ProviderTag({ provider }: { provider: string }) {

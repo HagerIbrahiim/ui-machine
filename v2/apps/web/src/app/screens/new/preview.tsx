@@ -1,7 +1,7 @@
 import { Branch, Check } from '@/components/icons';
 import { Pip, type Mood } from '@/components/pip';
 
-export interface PreviewState {
+interface PreviewState {
   name: string;
   ok: boolean;
   isDefault: boolean;

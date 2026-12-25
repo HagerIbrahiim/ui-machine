@@ -3,10 +3,10 @@ import { NotAllowed, type ProjectView } from '@uim/auth';
 import { getJob, type JobRow } from '@uim/store';
 import { machine } from './server';
 
-export const JOB_ID = /^\d{8}-\d{6}-[a-z0-9]{1,6}$/;
+const JOB_ID = /^\d{8}-\d{6}-[a-z0-9]{1,6}$/;
 export const FINISHED = ['done', 'stopped', 'cancelled', 'failed'];
 
-export interface JobView {
+interface JobView {
   job: JobRow & { position: number | null; userId: number | null };
   project: ProjectView;
   /** The requester, or a repo admin. */

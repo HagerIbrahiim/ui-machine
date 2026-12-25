@@ -1,4 +1,4 @@
-# UI Machine v2, phase 3: website and login, plus the database, queue and worker of phase 2.
+# UI Machine: website, database (also the queue) and worker.
 # First time on a new PC: run setup.ps1, or setup.sh on Linux (it writes .env and the private files). See README-setup.md.
 # UIM_NAME (default uim) prefixes every container and volume, so a second copy can run on the same PC.
 # Build the images:   docker compose --profile images build

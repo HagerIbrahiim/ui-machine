@@ -1,7 +1,7 @@
 import type { Sql } from '@uim/store';
 
 /** One service people sign in to on the Accounts page: where its messages come, and how its logins are kept. */
-export interface SignInsKind {
+interface SignInsKind {
   /** For the worker's own log. */
   name: string;
   sql: Sql;

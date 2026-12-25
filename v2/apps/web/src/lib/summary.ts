@@ -1,6 +1,6 @@
 import type { StateMeasure } from '@uim/core';
 
-export interface Section {
+interface Section {
   title: string;
   body: string;
   /** How many top points it lists. */
@@ -35,7 +35,7 @@ export function sectionsOf(markdown: string): { intro: string; sections: Section
   };
 }
 
-export interface CheckView {
+interface CheckView {
   /** Differences that were really measured, the big ones first. */
   differences: Array<{ layer: string; what: string; figma: string; app: string; big: boolean }>;
   /** Layers measured, out of all in the design. Null when the job did not say. */

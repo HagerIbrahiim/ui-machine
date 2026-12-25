@@ -6,7 +6,7 @@ import { gunzipSync } from 'node:zlib';
 
 export const SENT_LIMITS = { zipped: 100e6, open: 400e6, name: 200 } as const;
 
-export type ReadDesign = { ok: true; fileKey: string; nodeId: string } | { ok: false; error: string };
+type ReadDesign = { ok: true; fileKey: string; nodeId: string } | { ok: false; error: string };
 
 const isObject = (v: unknown): v is Record<string, unknown> =>
   typeof v === 'object' && v !== null && !Array.isArray(v);

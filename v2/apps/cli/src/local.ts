@@ -16,7 +16,7 @@ export function parseEnvFile(text: string): Record<string, string> {
   return out;
 }
 
-/** Phase 1 only: project secrets from a file on disk. Phase 2 replaces it with the encrypted secrets box. */
+/** For the direct `run` only: project secrets from a file on disk. Queued jobs use the encrypted secrets box. */
 export class FileSecretsBox implements SecretsBox {
   constructor(private readonly file: string | null) {}
 

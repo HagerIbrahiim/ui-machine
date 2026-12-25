@@ -4,10 +4,9 @@
 > This page explains how the code works inside.
 
 Figma frames in, verified UI code out, as a pull request. Spec: [`../docs/spec.md`](../docs/spec.md).
-The POC in the folders above is kept as reference and is not used by v2.
 
-**Phase 2 (this folder today):** a database, a queue, a worker that runs several jobs at once, encrypted
-project values, and stored logs. Still used from a command line; the website is phase 3.
+People use the website. Behind it: a database that is also the queue, and a worker that runs several jobs at once.
+The command line is for testing on a local repo.
 
 ## Layout
 
@@ -20,11 +19,15 @@ project values, and stored logs. Still used from a command line; the website is 
 | `packages/docker-boxes` | Starts the two containers of a job (build box, agent box) on a private network |
 | `packages/design-twin` | Writes the frames a job needs: from the plugin, or from the machine's Figma box |
 | `packages/figma-plugin` | The plugin people add to their own Figma. It reads the links they paste |
-| `packages/git-local` | Until phase 3: a bare repo on disk; PRs are written as Markdown files |
+| `packages/git-local` | For command line jobs: a bare repo on disk; PRs are written as Markdown files |
+| `packages/providers` | GitHub and Bitbucket: repos, branches, pull requests |
+| `packages/auth` | Logging in, sessions, and who may see which project |
 | `packages/store` | PostgreSQL: projects, encrypted values (AES-256-GCM, write-only), jobs = the queue, logs |
+| `apps/web` | The website: accounts, projects, new screen, progress, result |
 | `apps/worker` | Takes jobs from the queue, N at a time: heartbeats, cancel, time limit, usage-limit pause, restart |
-| `apps/cli` | `ui-machine enqueue / status / logs / cancel / secrets ...` (and phase 1's direct `run`) |
-| `images/` | Dockerfiles: figma, egress (allow-list proxy), agent, build-compose, worker |
+| `apps/cli` | `ui-machine enqueue / status / logs / cancel / secrets ...` (and `run`: one job at once, without the queue) |
+| `images/` | Dockerfiles: web, worker, build-compose, agent, egress (allow-list proxy), figma |
+| `vendor/design-twin` | The script that compares a drawn screen with its design. Not our code |
 
 ## One job
 

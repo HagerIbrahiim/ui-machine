@@ -3,7 +3,7 @@ import { isAbsolute, join } from 'node:path';
 import type { GitProvider } from '@uim/core';
 
 /**
- * A GitProvider for a bare repo on disk (the POC's test copy). Phase 1 only:
+ * A GitProvider for a bare repo on disk, for command line jobs:
  * pull requests are written as Markdown files, because a bare repo has no PRs.
  */
 export class LocalGitProvider implements GitProvider {

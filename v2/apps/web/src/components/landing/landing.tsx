@@ -6,7 +6,7 @@ import { ErrorNote } from '@/lib/ui';
 import { MorphStage } from './morph-stage';
 import { Story } from './story';
 
-export interface SignIn {
+interface SignIn {
   id: string;
   label: string;
 }

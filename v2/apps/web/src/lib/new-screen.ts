@@ -4,9 +4,9 @@
  */
 import type { StateFrame } from '@uim/core';
 
-export const LIMITS = { frames: 12, state: 40, screen: 60, notes: 2000, branch: 200 } as const;
+const LIMITS = { frames: 12, state: 40, screen: 60, notes: 2000, branch: 200 } as const;
 
-export interface NewScreenInput {
+interface NewScreenInput {
   projectId: number;
   base: string;
   figmaUrl: string;
@@ -16,7 +16,7 @@ export interface NewScreenInput {
   notes?: string;
 }
 
-export type Checked = { ok: true; value: NewScreenInput } | { ok: false; error: string };
+type Checked = { ok: true; value: NewScreenInput } | { ok: false; error: string };
 
 const FIGMA_HOSTS = new Set(['figma.com', 'www.figma.com']);
 
@@ -39,7 +39,7 @@ export function figmaFileKey(link: string): string | null {
   return ok ? (/^\/(?:design|file)\/([A-Za-z0-9]+)/.exec(new URL(ok).pathname)?.[1] ?? null) : null;
 }
 
-export interface FrameRef {
+interface FrameRef {
   nodeId: string;
   /** The design file, when a link was given (a bare id has none). */
   fileKey: string | null;

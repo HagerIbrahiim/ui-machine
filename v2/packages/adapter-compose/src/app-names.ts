@@ -28,7 +28,7 @@ export interface AppNames {
   shapes: AppSize[];
   textStyles: AppTextStyle[];
 }
-export interface ScreenValues {
+interface ScreenValues {
   colors: Set<string>;
   /** Gaps, paddings and icon sizes. */
   sizes: Set<number>;

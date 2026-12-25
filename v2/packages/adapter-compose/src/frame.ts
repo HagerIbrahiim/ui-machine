@@ -9,7 +9,7 @@ interface DtNode {
   children?: DtNode[];
 }
 
-export interface FrameSize {
+interface FrameSize {
   width: number;
   height: number;
   statusBar: number;

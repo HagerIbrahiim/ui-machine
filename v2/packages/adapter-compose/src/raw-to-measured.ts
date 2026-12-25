@@ -3,7 +3,6 @@ import { createHash } from 'node:crypto';
 /**
  * Turns the harness dump (<key>.raw.json) into Design Twin's measured.json, the format every adapter
  * returns. A value the harness cannot read stays null with a reason. It is never guessed.
- * Port of the POC's raw_to_measured.py, without its Mobil Care node ids.
  */
 
 export interface RawNode {
@@ -114,7 +113,7 @@ function argbToRgb(h: string): string {
 }
 
 /** Design Twin's measured.json. */
-export interface Measured extends Record<string, unknown> {
+interface Measured extends Record<string, unknown> {
   measuredAt: string;
   viewport: string;
   nodes: Array<{ nodeId: string; matchedBy: string; styles: Record<string, unknown>; unmeasured: Record<string, string> }>;

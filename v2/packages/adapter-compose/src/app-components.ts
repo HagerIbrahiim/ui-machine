@@ -1,6 +1,6 @@
 import { stripComments, type SourceFile } from './sources.ts';
 
-export interface AppComponent {
+interface AppComponent {
   name: string;
   file: string;
   /** How many other files call it. */

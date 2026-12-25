@@ -12,7 +12,7 @@ export interface Avoid {
   use: string;
 }
 
-export const MAX_FILE_LINES = 400;
+const MAX_FILE_LINES = 400;
 
 /** Lines, shadows and drawings: their numbers are not the sizes a theme keeps. */
 const NOT_A_SIZE = /border|stroke|divider|thickness|shadow|blur|elevation/i;

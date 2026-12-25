@@ -37,7 +37,7 @@ export function loginStatus(output: string): { expiresAt: Date | null } | null {
   }
 }
 
-export interface ClaudeLoginOptions {
+interface ClaudeLoginOptions {
   docker?: Docker;
   /** The agent image: the unmodified Claude Code. */
   image: string;

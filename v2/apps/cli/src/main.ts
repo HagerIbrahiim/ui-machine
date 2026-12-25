@@ -101,7 +101,7 @@ async function readSecret(prompt: string): Promise<string> {
   });
 }
 
-/** Phase 1's direct run: one job, now, without the queue. */
+/** The direct run: one job, now, without the queue. */
 async function runNow(argv: string[]): Promise<number> {
   const request = parseRunArgs(argv, newJobId());
   const jobsRoot = env('UIM_JOBS_ROOT', '/jobs');

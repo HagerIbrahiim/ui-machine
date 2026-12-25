@@ -18,8 +18,8 @@ import {
 import { newJobId, parseRunArgs } from './args.ts';
 import { parseEnvFile } from './local.ts';
 
-/** Phase 2 runs on local bare repos; phase 3 adds GitHub and Bitbucket. */
-export const PROVIDER = 'local';
+/** The command line runs on local bare repos; GitHub and Bitbucket are for the website. */
+const PROVIDER = 'local';
 
 export const QUEUE_USAGE = `ui-machine enqueue <same options as run>     put a job in the queue; prints its id
 ui-machine status [<job>]                     the queue, or one job

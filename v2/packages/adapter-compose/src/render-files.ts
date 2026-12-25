@@ -62,7 +62,7 @@ class UiRenderTest : DesignTwinHarness() {${tests}
 `;
 }
 
-export const PROJECT_THEME_SOURCE = `package uimachine.render
+const PROJECT_THEME_SOURCE = `package uimachine.render
 
 import androidx.compose.runtime.Composable
 
