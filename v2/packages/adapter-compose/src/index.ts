@@ -5,6 +5,7 @@ import { AGENT_OUT_DIR, PLAN_FILE, type Adapter, type ProjectInfo } from '@uim/c
 import { listGradleModules, usesCompose } from './gradle.ts';
 import { RENDER_DIR, checkRenderTestEdit, writeRenderFiles } from './render-files.ts';
 import { NO_THEME_MARK } from './app-theme.ts';
+import { LAYERS_FILE } from './layer-tags.ts';
 
 export {
   RENDER_DIR,
@@ -46,7 +47,7 @@ export const composeAdapter: Adapter = {
   ],
   scratchPaths: ['/design/', '/local.properties'],
   // Everything else in design/ (the Figma data, job.json, app-names.md) is put back before the final check.
-  agentEditable: [`${RENDER_DIR}/ProjectTheme.kt`, `${RENDER_DIR}/UiRenderTest.kt`, PLAN_FILE],
+  agentEditable: [`${RENDER_DIR}/ProjectTheme.kt`, `${RENDER_DIR}/UiRenderTest.kt`, `${RENDER_DIR}/${LAYERS_FILE}`, PLAN_FILE],
   checkAgentEdit: (path, before, after) =>
     path.endsWith('/UiRenderTest.kt') ? checkRenderTestEdit(before, after) : null,
 
@@ -66,10 +67,13 @@ export const composeAdapter: Adapter = {
 - Write one stateless composable for the screen. It takes a small UI model (with the state) and lambdas.
   Add one sample composable per state with the Figma texts as sample data, and one @Preview per state.
   Labels that never change go in string resources like the rest of the app.
-- Put \`Modifier.testTag("<figma node id>")\` on every layer listed in ${AGENT_OUT_DIR}/verify/*.expected.json (written by the first build), icons
-  included, so it can be measured. Not on what the phone draws (status bar, home bar): that is never built. An app part you reuse gets the tag of
-  its outermost layer only: what is inside it is found by its words and its place, so the sample needs exactly Figma's texts. Keep the ids
-  together in one internal object in its own file. The tag goes before padding for a frame's outer size.
+- Put a \`Modifier.testTag\` on every layer listed in ${AGENT_OUT_DIR}/verify/*.expected.json (written by the first build), icons
+  included, so it can be measured. The tag is a name a person understands ("home_card_balance"), the same in every state, and never
+  a Figma id: the app has no use for those. Which tag is which layer goes in ${RENDER_DIR}/${LAYERS_FILE}, per state (the key of its test):
+  \`{"s1": {"home_card_balance": "12:34"}, "s2": {"home_card_balance": "56:78"}}\`. In a list each item needs a tag
+  of its own. No tag on what the phone draws (status bar, home bar): that is never built. An app part you reuse gets the tag of its
+  outermost layer only: what is inside it is found by its words and its place, so the sample needs exactly Figma's texts. Keep the
+  tags together in one internal object, or where the app keeps its test tags. The tag goes before padding for a frame's outer size.
 - In ${RENDER_DIR}/UiRenderTest.kt change only the lines marked CALL (and add their imports): each one calls
   the sample of its state.
 - In ${RENDER_DIR}/ProjectTheme.kt replace the body with the app's own theme, set up exactly as the app sets

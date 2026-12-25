@@ -12,7 +12,7 @@ import {
   usesCompose,
   writeRenderFiles,
 } from '@uim/adapter-compose';
-import { composeBuildRunner, gradleErrors, newestJava, pickTestTask, withEvenSizes } from '@uim/adapter-compose/build';
+import { composeBuildRunner, figmaIdFindings, gradleErrors, moduleOfFile, newestJava, pickCompileTask, pickTestTask, withEvenSizes } from '@uim/adapter-compose/build';
 import { builtPhoneChrome, fontDeltas, iconSizeDeltas, rawToMeasured, textFitDeltas } from '../src/raw-to-measured.ts';
 import { designPlaces, matchPlaces, placeDeltas } from '../src/match-places.ts';
 import { matchTexts, textDeltas } from '../src/match-texts.ts';
@@ -21,6 +21,7 @@ import { appColors } from '../src/app-colors.ts';
 import { appComponents } from '../src/app-components.ts';
 import { appNames, appNamesMarkdown, evenSize, screenValues } from '../src/app-names.ts';
 import { codeFindings } from '../src/code-check.ts';
+import { parseLayerTags, uselessTags, withFigmaIds } from '../src/layer-tags.ts';
 import { readSources, type SourceFile } from '../src/sources.ts';
 import { findAppTheme, themeProblem } from '../src/app-theme.ts';
 
@@ -535,7 +536,7 @@ describe('build helpers', () => {
 
 describe('composeBuildRunner', () => {
   async function setup(gradle: 'ok' | 'compile-error' | 'draw-error' | 'hangs', extra: Record<string, string> = {}) {
-    const mode: { gradle: typeof gradle; texts?: object[] } = { gradle };
+    const mode: { gradle: typeof gradle; texts?: object[]; tag?: string; module?: string } = { gradle };
     const root = tmp();
     const shared = join(root, 'shared');
     const priv = join(root, 'private');
@@ -580,6 +581,8 @@ describe('composeBuildRunner', () => {
           return { code: 0, output: '' };
         }
         if (cmd === 'bash') {
+          if (args.includes(':lib:tasks')) return { code: 0, output: 'compileProdDebugKotlin - x\ncompileDebugKotlin - y' };
+          if (args.includes(':lib:compileDebugKotlin')) return { code: mode.module ? 1 : 0, output: mode.module ?? '' };
           if (mode.gradle === 'hangs') return { code: 124, output: '' };
           if (mode.gradle === 'compile-error')
             return { code: 1, output: 'e: Card.kt:1 Unresolved reference: Foo\nBUILD FAILED' };
@@ -597,7 +600,7 @@ describe('composeBuildRunner', () => {
             JSON.stringify({
               frame: { w: 30, h: 20 },
               density: 1,
-              nodes: [{ nodeId: '1:1', x: 0, y: 0, width: 30, height: 20, bgSample: '#ffffff' }],
+              nodes: [{ nodeId: mode.tag ?? '1:1', x: 0, y: 0, width: 30, height: 20, bgSample: '#ffffff' }],
               texts: mode.texts,
             }),
           );
@@ -619,7 +622,7 @@ describe('composeBuildRunner', () => {
         return { code: 0, output: '' };
       },
     });
-    return { runner, calls, priv, out, mode };
+    return { runner, calls, priv, out, mode, shared };
   }
 
   it('stops a build that hangs, and the Gradle that goes on behind it', async () => {
@@ -654,6 +657,34 @@ describe('composeBuildRunner', () => {
     expect(r.ok && r.states[0]!.deltas).toContainEqual(expect.objectContaining({ nodeId: '1:3', field: 'height', actual: 38 }));
   });
 
+  it("builds the other modules Claude changed, and says when one does not", async () => {
+    const lib = 'lib/src/main/java/Home.kt';
+    const { runner, calls, mode, shared } = await setup('ok', { 'settings.gradle': "include ':app', ':lib'", 'lib/build.gradle': '', [lib]: 'fun a() = 1' });
+    await runner.firstBuild();
+    expect(calls.join()).not.toContain(':lib:');
+    write(shared, { [lib]: 'fun a() = b()' });
+    expect(await runner.render()).toMatchObject({ ok: true, review: [] });
+    mode.module = 'e: Home.kt:1 Unresolved reference: b';
+    expect(await runner.render()).toMatchObject({ ok: true, review: [expect.stringMatching(/`lib` was changed and does not build: e: Home\.kt:1 Unresolved/)] });
+    expect(calls.filter((c) => c.includes(':lib:tasks'))).toHaveLength(1);
+    expect(calls.filter((c) => c.includes(':lib:compileDebugKotlin'))).toHaveLength(2);
+  });
+
+  it('measures layers by readable tags, and explains a wrong list before it builds', async () => {
+    const { runner, calls, mode, shared } = await setup('ok');
+    mode.tag = 'card';
+    const list = (text: string) => write(shared, { 'design/render/layers.json': text });
+    list('{"s1": {"card": "1:1", "gone": "1:3", "typo": "9:9"}}');
+    const r = await runner.render();
+    expect(r.ok && r.tips).toEqual([expect.stringMatching(/s1: "gone" \(1:3\): nothing.*"typo": Figma has no layer 9:9/)]);
+    const measured = JSON.parse(readFileSync(join(shared, '..', 'private/design/verify/Card__1_1.measured.json'), 'utf8')) as { nodes: Array<{ nodeId: string }> };
+    expect(measured.nodes.map((n) => n.nodeId)).toEqual(['1:1']);
+    const built = calls.filter((c) => c.startsWith('bash')).length;
+    list('{"s1": {"card": "1:1",}}');
+    expect(await runner.render()).toMatchObject({ ok: false, log: expect.stringMatching(/layers\.json cannot be used: it is not valid JSON/) });
+    expect(calls.filter((c) => c.startsWith('bash'))).toHaveLength(built);
+  });
+
   it("refuses to measure Claude's work until ProjectTheme uses the app's theme, but not the first build", async () => {
     const activity = { 'app/src/main/java/A.kt': 'import lib.ShopTheme\nsetContent { ShopTheme { App() } }' };
     const { runner, calls } = await setup('ok', activity);
@@ -683,6 +714,41 @@ describe('composeBuildRunner', () => {
       kind: 'draw-failed',
       log: expect.stringContaining('boom'),
     });
+  });
+});
+
+describe('Figma ids and the app', () => {
+  it('are found in new code only, and a time is no id', () => {
+    const ids = new Set(['59395:83022', '10:30']);
+    const find = (before: string, text: string) => figmaIdFindings(new Map([['a.kt', before]]), [{ file: 'a.kt', text }], ids);
+    expect(find('', 'val a = "59395:83022"')).toEqual([expect.stringContaining('layers.json')]);
+    expect(find('val a = "59395:83022"', 'val a = "59395:83022"\nval b = 1')).toEqual([]);
+    expect(find('', 'val open = "09:15"\n// "59395:83022"')).toEqual([]);
+  });
+
+  it('are put in place of the tags; the tags of the app itself stay', () => {
+    const node = (nodeId: string) => ({ nodeId, x: 0, y: 0, width: 1, height: 1 });
+    const raw = { frame: { w: 1, h: 1 }, density: 1, nodes: [node('card'), node('home_welcome'), node('toString')] };
+    expect(withFigmaIds(raw, { card: '1:1' }).nodes.map((n) => n.nodeId)).toEqual(['1:1', 'home_welcome', 'toString']);
+    expect(uselessTags(SCREEN, raw, { card: '1:1' })).toEqual([]);
+    expect(parseLayerTags('{"s1": ["1:1"]}')).toHaveProperty('problem');
+  });
+});
+
+describe('modules', () => {
+  it('are told from the path, the closest one first', () => {
+    const modules = ['feature', 'feature:home', 'app'];
+    expect(moduleOfFile('feature/home/src/A.kt', modules)).toBe('feature:home');
+    expect(moduleOfFile('feature/src/A.kt', modules)).toBe('feature');
+    expect(moduleOfFile('buildSrc/A.kt', modules)).toBeNull();
+  });
+
+  it('are compiled in the variant the screen is drawn in, or the closest there is', () => {
+    const pick = (...tasks: string[]) => pickCompileTask(tasks.map((t) => `${t} - Compiles`).join('\n'), 'testStgDebugUnitTest');
+    expect(pick('compileProdDebugKotlin', 'compileStgDebugKotlin', 'compileStgDebugUnitTestKotlin')).toBe('compileStgDebugKotlin');
+    expect(pick('compileDebugKotlin', 'compileReleaseKotlin')).toBe('compileDebugKotlin');
+    expect(pick('compileKotlin', 'compileTestKotlin')).toBe('compileKotlin');
+    expect(pick('assemble')).toBeNull();
   });
 });
 
@@ -729,6 +795,7 @@ describe('UiRenderTest edits', () => {
     expect(composeAdapter.agentEditable).toEqual([
       'design/render/ProjectTheme.kt',
       'design/render/UiRenderTest.kt',
+      'design/render/layers.json',
       'design/plan.md',
     ]);
     expect(composeAdapter.checkAgentEdit?.('design/render/ProjectTheme.kt', 'a', 'b')).toBeNull();
@@ -878,6 +945,23 @@ describe('codeFindings', () => {
     expect(found).toMatch(/kt:1, 2, 3 - a size written in the code.*add one to D\.kt or S\.kt/);
     expect(found).toMatch(/kt:4 - icon sizes.*24 = iconMedium/);
     expect(found).toMatch(/kt:5 - corners.*16 = mediumPlus/);
+  });
+
+  it('wants no size that was made for another feature', () => {
+    const src = (file: string, text: string) => ({ file, text });
+    const names = appNames([
+      src('theme/Dimens.kt', ['profileFilterHeight', 'gapA', 'gapB', 'spaceWide', 'tutorialArrow'].map((n) => `val D.${n} get() = 44.dp`).join('\n')),
+      src('driver_profile/Filter.kt', 'Modifier.height(dimens.profileFilterHeight)'),
+      src('spaces/A.kt', 'dimens.spaceWide'),
+      src('in_app_tutorial/Tip.kt', 'x'),
+    ]);
+    expect(names.sizes.filter((s) => s.feature).map((s) => [s.name, s.feature])).toEqual([['profileFilterHeight', 'profile'], ['tutorialArrow', 'tutorial']]);
+    const use = 'Modifier.height(dimens.profileFilterHeight).width(dimens.spaceWide)';
+    const find = (file: string) => codeFindings(new Map(), [{ file, text: use }], names);
+    expect(find('home/Card.kt')).toEqual([expect.stringMatching(/a size of another feature.*profileFilterHeight is for profile\).*Dimens\.kt/)]);
+    expect(find('profile/Edit.kt')).toEqual([]);
+    const md = appNamesMarkdown(names, screenValues([{ id: '1', layout: { gap: 44 } }] as never));
+    expect(md).toMatch(/\| 44 \| `spaceWide`, `gapA`, `gapB`, `profileFilterHeight` \(only for profile\)/);
   });
 
   it('leaves good code, comments and the code that was there before alone', () => {

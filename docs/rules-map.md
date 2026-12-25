@@ -24,6 +24,7 @@ size in Figma becomes even (rule 1) although Figma decides the look (rule 4).
 | A fact of the app's code (names, components, where to add) | `src/app-names.ts`, `src/app-components.ts` | Claude, made new for every job |
 | How to fix what only some screens have | the tips in `src/build.ts` | Claude, only when it happens |
 | When a screen is finished | `v2/packages/core/src/gate.ts` | the machine, after Claude |
+| Which tag is which Figma layer | `design/render/layers.json` in the job, never committed | the measuring (`src/layer-tags.ts`) |
 | How to tag and draw the screen | `src/index.ts` (`agentInstructions`) | Claude, always |
 | A fact about one app | that repo: `.ui-machine/`, `.claude/skills/` | Claude, for that app |
 
@@ -38,6 +39,8 @@ better measuring, not a sentence.
 | "Values come from Figma, never a close colour" · "same value, use the name" · "every text starts from a style" | 1 | Three lines for one thing |
 | `Color(0x…)` in the code | 1, check | Now also `Color.White`, sizes, text sizes, a constant in a screen, a second name for a colour |
 | Numbers that have a name in the app | 1, check | Same |
+| "Same value = same name", for sizes | 1, split: colours yes, a size only when its meaning fits too | It made a card use `profileFilterModeHeight` for a button. A list and a check tell which names belong to one feature |
+| Figma ids as test tags | gone from the app's code, check | They mean nothing in the app, and every state needed its own set |
 | (new) sizes are even: 3 → 4, 5 → 6 | 1, list and check | Asked for by the owner; lines of 1 stay |
 | "A redesign changes the screen of today", "looks different is no reason", "neighbours' files" | 2 | Were in two files |
 | "Existing screens must keep their look" | 2 | Now also their texts: a shared text is not changed for one screen |
@@ -63,6 +66,7 @@ After Claude says so, the machine measures again (`gate.ts`).
 | A picture the app loads later | Something cut off, missing, or a text more than 8dp too high or low |
 | A size that was made even | A line of the code check |
 | An effect a phone cannot draw | Less than 70% of the visible layers measured |
+| | A module the change touches that does not build, also when the screen is drawn in another one |
 
 The limit is on the work, not on the PC: a job may work 90 minutes, and its builds do not count. One build may take an hour.
 

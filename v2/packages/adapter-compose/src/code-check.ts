@@ -3,7 +3,7 @@
  * a line in the result of every `render` cannot. What is a matter of judgement stays in rules/compose.md.
  */
 import { colorHex } from './app-colors.ts';
-import { evenSize, themeFiles, type AppNames } from './app-names.ts';
+import { evenSize, isForeign, themeFiles, type AppNames } from './app-names.ts';
 import { stripComments, type SourceFile } from './sources.ts';
 
 /** From `avoid:` in `.ui-machine/config.yaml`: text a team does not want in new code, and what it uses instead. */
@@ -73,12 +73,23 @@ export function codeFindings(
       const same = argb && rules.colors?.find((c) => c.hex === colorHex(argb) && c.name !== name && moduleOf(c.file) === moduleOf(file));
       if (same) report(`a second name for a colour the app has: \`${same.name}\` (${same.file}).`, [l]);
     }
+    if (!themeFile.has(file)) {
+      const foreign = new Map([...(rules.sizes ?? []), ...(rules.shapes ?? [])].filter((s) => isForeign(s, file)).map((s) => [s.name, s]));
+      const used = (code: string) => (code.match(/\bR\.dimen\.\w+|\w+/g) ?? []).filter((w) => foreign.has(w));
+      const hits = lines.filter((l) => used(l.code).length > 0);
+      const examples = [...new Set(hits.flatMap((l) => used(l.code)))].slice(0, 4).map((n) => `${n} is for ${foreign.get(n)!.feature}`);
+      report(
+        `a size of another feature, which changes when that feature does (${examples.join(', ')}): use a general name, or add one for this screen${where(lists.sizes)}.`,
+        hits,
+      );
+    }
     const named = new Set<number>();
     // Only where the kind of name is certain: 44 as a button's height is not "profileFilterModeHeight".
+    const mine = rules.sizes?.filter((n) => !isForeign(n, file));
     const kinds = [
-      { what: 'gaps and paddings', at: GAP, names: rules.sizes?.filter((n) => /^(inner)?(padding|spac|gap|margin)|guide/i.test(n.name)) },
-      { what: 'icon sizes', at: ICON, names: rules.sizes?.filter((n) => /^icon/i.test(n.name)) },
-      { what: 'corners', at: CORNER, names: rules.shapes },
+      { what: 'gaps and paddings', at: GAP, names: mine?.filter((n) => /^(inner)?(padding|spac|gap|margin)|guide/i.test(n.name)) },
+      { what: 'icon sizes', at: ICON, names: mine?.filter((n) => /^icon/i.test(n.name)) },
+      { what: 'corners', at: CORNER, names: rules.shapes?.filter((n) => !isForeign(n, file)) },
     ];
     for (const { what, at, names } of kinds) {
       // The most used name comes first in the list.

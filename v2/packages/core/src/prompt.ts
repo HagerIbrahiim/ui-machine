@@ -50,8 +50,10 @@ Every choice you make follows from one of these. For a case nothing here names, 
 **1. Every value has a name in the app's theme.** Ask: *what is this value called in the app?*
 - It has a name: use the name. It has none: add it to the file where the app keeps that kind of value (colours, sizes,
   corners, text styles), named like its neighbours, and use the new name. No raw value in a screen, not even as a constant.
-- Same value = same name. Look first in every such file this module can see: never a second name for one value, never a
-  close colour, never a see-through version of another one.
+- Look first in every such file this module can see. Same colour = same name: never a second name for it, never a close
+  colour, never a see-through version of another one.
+- A size, a corner or a text style is reused when the number **and the meaning** fit. A name made for another feature is not
+  yours, even with the same number: when that feature changes, your screen would change with it. Add your own.
 - Only add to these files: what other screens use today keeps its value. List what you added under "Decisions to review".
 - Sizes are even numbers, also when Figma has an odd one: the nearest even number, up when it is in the middle (3 → 4,
   5 → 6). Lines of 1 stay 1, and text sizes stay as in Figma.

@@ -5,6 +5,7 @@ import { appComponents, appComponentsMarkdown } from './app-components.ts';
 import { appNames, appNamesMarkdown, screenValues } from './app-names.ts';
 import type { Avoid } from './code-check.ts';
 import { readFrameSize } from './frame.ts';
+import { LAYERS_FILE } from './layer-tags.ts';
 import type { Screen, ScreenNode } from './raw-to-measured.ts';
 import { readSources } from './sources.ts';
 
@@ -102,6 +103,7 @@ export async function writeRenderFiles(project: ProjectInfo): Promise<RenderJob>
   await writeFile(join(dir, 'job.json'), JSON.stringify(job, null, 2));
   await writeFile(join(dir, 'UiRenderTest.kt'), renderTestSource(job));
   await writeFile(join(dir, 'ProjectTheme.kt'), PROJECT_THEME_SOURCE);
+  await writeFile(join(dir, LAYERS_FILE), JSON.stringify(Object.fromEntries(states.map((s) => [s.key, {}])), null, 2));
   const sources = await readSources(project.repoDir);
   await writeFile(join(dir, 'app-names.md'), appNamesMarkdown(appNames(sources), screenValues(design)));
   await writeFile(join(dir, 'app-components.md'), appComponentsMarkdown(appComponents(sources)));

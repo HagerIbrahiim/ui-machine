@@ -31,11 +31,13 @@ import {
 import { appHasFonts } from './app-fonts.ts';
 import { matchPlaces, placeDeltas, visibleLayers } from './match-places.ts';
 import { matchTexts, textDeltas } from './match-texts.ts';
+import { designIds, LAYERS_FILE, parseLayerTags, uselessTags, withFigmaIds, type LayerTags } from './layer-tags.ts';
+import { listGradleModules } from './gradle.ts';
 import { appNames, evenSize, type AppNames } from './app-names.ts';
 import { findAppTheme, themeProblem, type AppTheme } from './app-theme.ts';
 import { codeFindings } from './code-check.ts';
 import { RENDER_DIR, type RenderJob } from './render-files.ts';
-import { readSources } from './sources.ts';
+import { readSources, stripComments, type SourceFile } from './sources.ts';
 
 export interface ComposeBuildOptions {
   sharedRepo?: string;
@@ -105,6 +107,19 @@ export function pickTestTask(tasksOutput: string): string | null {
   return tasks.includes('testDebugUnitTest') ? 'testDebugUnitTest' : (tasks[0] ?? null);
 }
 
+/** The task that compiles a module's app code in the variant the screen is drawn in: compileStgDebugKotlin, or a plain Kotlin one. */
+export function pickCompileTask(tasksOutput: string, testTask: string): string | null {
+  const tasks = [...tasksOutput.matchAll(/^(compile\w*Kotlin)\b/gm)].map((m) => m[1]!);
+  const same = testTask.replace(/^test(\w*)UnitTest$/, 'compile$1Kotlin');
+  return [same, 'compileDebugKotlin'].find((t) => tasks.includes(t)) ?? tasks.find((t) => /DebugKotlin$/.test(t)) ?? tasks.find((t) => t === 'compileKotlin') ?? null;
+}
+
+/** The module a file is in: the one with the longest path around it. */
+export function moduleOfFile(file: string, modules: readonly string[]): string | null {
+  const around = modules.filter((m) => file.startsWith(`${m.split(':').join('/')}/`));
+  return around.sort((a, b) => b.length - a.length)[0] ?? null;
+}
+
 /** The `java` of the newest JDK in a folder like /usr/lib/jvm (java-21-openjdk-amd64, openjdk-17…). */
 export function newestJava(jvmDir: string): string | null {
   if (!existsSync(jvmDir)) return null;
@@ -129,6 +144,11 @@ export function composeBuildRunner(o: ComposeBuildOptions = {}): BuildRunner {
   let hasFonts: boolean | undefined;
   /** The app's code before Claude, and its names for sizes. Taken at the first build. */
   let before: { files: Map<string, string>; names: AppNames } | null = null;
+
+  /** From layers.json, read again for every render. */
+  let layerTags: LayerTags = {};
+  /** What compiles each module. Asked once: Gradle needs a while to list its tasks. */
+  const compileTasks = new Map<string, string | null>();
 
   const env = (extra: Record<string, string> = {}): NodeJS.ProcessEnv => ({ ...process.env, ...extra });
 
@@ -164,16 +184,19 @@ export function composeBuildRunner(o: ComposeBuildOptions = {}): BuildRunner {
     return JSON.parse(await readFile(join(repo, RENDER_DIR, 'job.json'), 'utf8')) as RenderJob;
   }
 
+  /** One Gradle command. One that takes too long is ended together with Gradle's daemon, which does the work and outlives it. */
+  async function runGradle(args: string[], extra: Record<string, string> = {}): Promise<{ code: number; output: string }> {
+    const r = await exec('bash', ['gradlew', ...args, '--console=plain'], { cwd: repo, env: env(extra), timeoutMs: BUILD_LIMIT_MS });
+    if (r.code === TIMED_OUT) await exec('pkill', ['-9', '-f', 'GradleDaemon'], { cwd: '/', env: env() });
+    return r;
+  }
+
   async function gradle(
     j: RenderJob,
   ): Promise<{ ok: true } | { ok: false; kind: 'build-failed' | 'draw-failed' | 'too-long'; log: string }> {
     if (!testTask) testTask = j.testTask;
     if (!testTask) {
-      const t = await exec('bash', ['gradlew', '-q', `:${j.module}:tasks`, '--all', '--console=plain'], {
-        cwd: repo,
-        env: env(),
-        timeoutMs: BUILD_LIMIT_MS,
-      });
+      const t = await runGradle(['-q', `:${j.module}:tasks`, '--all']);
       testTask = pickTestTask(t.output);
       if (!testTask)
         return {
@@ -187,36 +210,13 @@ export function composeBuildRunner(o: ComposeBuildOptions = {}): BuildRunner {
     // Last try's results stay in build/ (kept for speed): a failure file from then must never be read as this one.
     const results = join(repo, ...j.module.split(':'), 'build', 'test-results', testTask);
     await rm(results, { recursive: true, force: true });
-    const r = await exec(
-      'bash',
-      [
-        'gradlew',
-        '-I',
-        join(harness, 'ui.init.gradle'),
-        `:${j.module}:${testTask}`,
-        '--tests',
-        RENDER_TEST,
-        '--rerun',
-        '--max-workers=2',
-        '--console=plain',
-      ],
-      {
-        cwd: repo,
-        env: env({
-          UI_MODULE: j.module,
-          RENDER_OUT: rawDir,
-          HARNESS_DIR: harness,
-          RENDER_LOCALE: j.locale ?? '',
-          RENDER_JAVA: renderJava,
-        }),
-        timeoutMs: BUILD_LIMIT_MS,
-      },
+    const r = await runGradle(
+      ['-I', join(harness, 'ui.init.gradle'), `:${j.module}:${testTask}`, '--tests', RENDER_TEST, '--rerun', '--max-workers=2'],
+      { UI_MODULE: j.module, RENDER_OUT: rawDir, HARNESS_DIR: harness, RENDER_LOCALE: j.locale ?? '', RENDER_JAVA: renderJava },
     );
     await mkdir(logDir, { recursive: true });
     await writeFile(join(logDir, 'gradle.log'), r.output);
     if (r.code === TIMED_OUT) {
-      // The build itself runs in Gradle's daemon, which outlives the command.
-      await exec('pkill', ['-9', '-f', 'GradleDaemon'], { cwd: '/', env: env() });
       const minutes = BUILD_LIMIT_MS / 60_000;
       return { ok: false, kind: 'too-long', log: `one build took longer than ${minutes} minutes, so it was stopped.` };
     }
@@ -307,7 +307,12 @@ export function composeBuildRunner(o: ComposeBuildOptions = {}): BuildRunner {
 
   /** What the harness measured, with what is inside reused components found by its words and its place. */
   async function drawnLayers(s: RenderJob['states'][number], screen: Screen): Promise<RawDump> {
-    return matchPlaces(screen, matchTexts(screen, await readJson<RawDump>(join(out, 'raw', `${s.key}.raw.json`))));
+    return matchPlaces(screen, matchTexts(screen, await rawDump(s)));
+  }
+
+  /** The harness only knows the app's tags. */
+  async function rawDump(s: RenderJob['states'][number]): Promise<RawDump> {
+    return withFigmaIds(await readJson<RawDump>(join(out, 'raw', `${s.key}.raw.json`)), layerTags[s.key]);
   }
 
   async function firstBuild(): Promise<RenderOutcome> {
@@ -320,6 +325,10 @@ export function composeBuildRunner(o: ComposeBuildOptions = {}): BuildRunner {
   async function drawAndMeasure(): Promise<RenderOutcome> {
     const j = await job();
     await mkdir(join(out, 'verify'), { recursive: true });
+    // Before the build: a slip in this file should not cost one.
+    const tags = parseLayerTags(await readFile(join(repo, RENDER_DIR, LAYERS_FILE), 'utf8').catch(() => '{}'));
+    if ('problem' in tags) return { ok: false, kind: 'draw-failed', log: `${RENDER_DIR}/${LAYERS_FILE} cannot be used: ${tags.problem}.` };
+    layerTags = tags.tags;
     const g = await gradle(j);
     if (!g.ok) return g;
     try {
@@ -330,7 +339,10 @@ export function composeBuildRunner(o: ComposeBuildOptions = {}): BuildRunner {
         states,
         log: `measured ${states.length} state(s)`,
         review: await review(j),
-        tips: states.some((s) => s.deltas.some((d) => d.field === 'textCut')) || (await textsTooTall(j)) ? [LINE_HEIGHT_TIP] : [],
+        tips: [
+          ...(states.some((s) => s.deltas.some((d) => d.field === 'textCut')) || (await textsTooTall(j)) ? [LINE_HEIGHT_TIP] : []),
+          ...(await tagTips(j)),
+        ],
       };
     } catch (e) {
       if (e instanceof CompareError) return { ok: false, kind: 'compare-failed', log: e.message };
@@ -343,14 +355,52 @@ export function composeBuildRunner(o: ComposeBuildOptions = {}): BuildRunner {
   /** What the code check finds in the code written since the first build. */
   async function review(j: RenderJob): Promise<string[]> {
     if (!before) return [];
-    const found = codeFindings(before.files, await readSources(repo), { avoid: j.avoid, ...before.names });
+    const sources = await readSources(repo);
+    const found = [...(await brokenModules(j, sources)), ...codeFindings(before.files, sources, { avoid: j.avoid, ...before.names })];
     const chrome = new Set<string>();
+    const ids = new Set<string>();
     for (const s of j.states) {
       const screen = await readJson<Screen>(join(repo, s.screenFile));
-      const raw = await readJson<RawDump>(join(out, 'raw', `${s.key}.raw.json`));
-      for (const name of builtPhoneChrome(screen, raw)) chrome.add(name);
+      for (const id of designIds(screen)) ids.add(id);
+      for (const name of builtPhoneChrome(screen, await rawDump(s))) chrome.add(name);
     }
     for (const name of chrome) found.push(`"${name}" is drawn by the phone: remove it and leave its space with \`WindowInsets\`.`);
+    found.push(...figmaIdFindings(before.files, sources, ids));
+    return found;
+  }
+
+  /** The drawing builds one module and what it needs. The screen can also be used in a module nobody has built yet. */
+  async function brokenModules(j: RenderJob, sources: readonly SourceFile[]): Promise<string[]> {
+    const modules = await listGradleModules(repo);
+    const now = new Map(sources.map((s) => [s.file, s.text]));
+    const touched = [...new Set([...now.keys(), ...before!.files.keys()])].filter((f) => now.get(f) !== before!.files.get(f));
+    const others = new Set(touched.map((f) => moduleOfFile(f, modules)).filter((m): m is string => !!m && m !== j.module));
+    const out: string[] = [];
+    for (const module of [...others].sort()) {
+      if (!compileTasks.has(module)) {
+        const t = await runGradle(['-q', `:${module}:tasks`, '--all']);
+        // A list that failed says nothing about the module: ask again next time.
+        if (t.code !== 0) {
+          out.push(`the module \`${module}\` was changed, but Gradle cannot read it: ${shortErrors(t.output)}`);
+          continue;
+        }
+        compileTasks.set(module, pickCompileTask(t.output, testTask!));
+      }
+      const task = compileTasks.get(module);
+      if (!task) continue;
+      const r = await runGradle([`:${module}:${task}`, '--max-workers=2']);
+      if (r.code !== 0) out.push(`the module \`${module}\` was changed and does not build: ${shortErrors(r.output)}`);
+    }
+    return out;
+  }
+
+  async function tagTips(j: RenderJob): Promise<string[]> {
+    const found: string[] = [];
+    for (const s of j.states) {
+      const raw = await readJson<RawDump>(join(out, 'raw', `${s.key}.raw.json`));
+      const wrong = uselessTags(await readJson<Screen>(join(repo, s.screenFile)), raw, layerTags[s.key]);
+      if (wrong.length > 0) found.push(`${LAYERS_FILE}, ${s.key}: ${wrong.slice(0, 8).join('; ')}`);
+    }
     return found;
   }
 
@@ -405,6 +455,22 @@ export function composeBuildRunner(o: ComposeBuildOptions = {}): BuildRunner {
 }
 
 class CompareError extends Error {}
+
+const shortErrors = (log: string): string => {
+  const lines = (gradleErrors(log) || log.trim().slice(-600)).split('\n').map((l) => l.trim()).filter(Boolean);
+  return lines.slice(0, 5).join(' | ').slice(0, 1200);
+};
+
+/** Figma's ids in the app's code. Only ids of this design count, so a time like "10:30" is left alone. */
+export function figmaIdFindings(before: ReadonlyMap<string, string>, after: readonly SourceFile[], ids: ReadonlySet<string>): string[] {
+  return after.flatMap(({ file, text }) => {
+    if (!file.endsWith('.kt') || before.get(file) === text) return [];
+    const old = before.get(file) ?? '';
+    const found = [...stripComments(text).matchAll(/"([^"\n]*\d:\d[^"\n]*)"/g)].map((m) => m[1]!).filter((id) => ids.has(id) && !old.includes(`"${id}"`));
+    if (found.length === 0) return [];
+    return [`${file} - Figma ids in the app's code (${[...new Set(found)].slice(0, 3).join(', ')}): give the tag a readable name and put the id in ${RENDER_DIR}/${LAYERS_FILE}.`];
+  });
+}
 
 const PLACE = new Set(['x', 'y', 'y (middle)', 'width', 'height', 'gap', 'padding']);
 /** What the compare tool lets pass for a size anyway. */

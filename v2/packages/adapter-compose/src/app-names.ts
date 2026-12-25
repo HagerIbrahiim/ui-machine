@@ -10,6 +10,8 @@ export interface AppSize {
   value: number;
   name: string;
   file: string;
+  /** The feature the name was made for, when no other one uses it: "profile" for `profileFilterHeight`. */
+  feature?: string;
 }
 export interface AppTextStyle {
   name: string;
@@ -93,19 +95,48 @@ export function appNames(sources: readonly SourceFile[]): AppNames {
       }
   }
   const colors = appColors(sources);
-  const uses = countUses(sources, [...colors, ...sizes, ...shapes].map((x) => x.name));
-  const byUse = (a: { name: string }, b: { name: string }) => uses.get(b.name)! - uses.get(a.name)!;
+  const uses = findUses(sources, [...colors, ...sizes, ...shapes].map((x) => x.name));
+  const byUse = (a: { name: string }, b: { name: string }) => uses.get(b.name)!.count - uses.get(a.name)!.count;
+  const paths = sources.map((s) => s.file);
+  for (const s of [...sizes, ...shapes]) {
+    const feature = featureOf(s.name, [...uses.get(s.name)!.files].filter((f) => f !== s.file), paths);
+    if (feature) s.feature = feature;
+  }
   return { colors: colors.sort(byUse), sizes: sizes.sort(byUse), shapes: shapes.sort(byUse), textStyles };
 }
 
-function countUses(sources: readonly SourceFile[], names: string[]): Map<string, number> {
-  const uses = new Map(names.map((n) => [n, 0]));
+function findUses(sources: readonly SourceFile[], names: string[]): Map<string, { count: number; files: Set<string> }> {
+  const uses = new Map(names.map((n) => [n, { count: 0, files: new Set<string>() }]));
   for (const { file, text } of sources)
     if (file.endsWith('.kt'))
-      for (const m of stripComments(text).matchAll(/\bR\.(?:color|dimen)\.\w+|\w+/g))
-        if (uses.has(m[0])) uses.set(m[0], uses.get(m[0])! + 1);
+      for (const m of stripComments(text).matchAll(/\bR\.(?:color|dimen)\.\w+|\w+/g)) {
+        const use = uses.get(m[0]);
+        if (use) {
+          use.count++;
+          use.files.add(file);
+        }
+      }
   return uses;
 }
+
+/** Words for parts of any screen. A folder called "buttons" does not make `buttonHeight` the name of a feature. */
+const PLAIN_WORDS =
+  /^(app|bar|border|bottom|box|button|card|common|component|content|core|corner|dashed|design|dialog|divider|dotted|elevation|field|header|height|icon|image|indicator|inner|item|label|large|line|list|loading|main|medium|nav|navigation|offset|outer|padding|page|placeholder|radius|row|screen|section|shadow|shape|sheet|shimmer|size|small|space|spacing|start|tab|text|theme|title|toolbar|tooltip|top|view|widget|width)s?$/i;
+
+const wordsOf = (name: string): string[] => name.replace(/([a-z\d])([A-Z])/g, '$1 $2').toLowerCase().split(/[^a-z\d]+/);
+/** In a folder or in the name of the file, one or many: "vehicle" fits `vehicles_list/Row.kt` and `VehicleItem.kt`. */
+const inPath = (file: string, word: string): boolean =>
+  wordsOf(file.replace(/\.kt$/, '')).some((w) => w === word || w === `${word}s` || `${w}s` === word);
+
+/** The feature a name belongs to: a word of it that every file using it has in its path. */
+function featureOf(name: string, usedIn: readonly string[], all: readonly string[]): string | undefined {
+  const words = wordsOf(name).filter((w) => w.length > 3 && !PLAIN_WORDS.test(w));
+  // Nobody uses it (any more): then the app having such a feature is all there is to know.
+  return words.find((w) => (usedIn.length > 0 ? usedIn.every((f) => inPath(f, w)) : all.some((f) => inPath(f, w))));
+}
+
+/** True when a name was made for a feature this file is not part of. */
+export const isForeign = (size: AppSize, file: string): boolean => !!size.feature && !inPath(file, size.feature);
 
 type Values = ScreenNode & {
   layout?: { gap?: unknown; padding?: unknown };
@@ -171,7 +202,10 @@ export function appNamesMarkdown(names: AppNames, values: ScreenValues): string 
   const sizeRows = (vs: Set<number>, from: AppSize[]) =>
     sorted(vs).map((figma) => {
       const n = evenSize(figma);
-      const found = list(from.filter((s) => s.value === n).map((s) => s.name)) || 'no name: add one';
+      const same = from.filter((s) => s.value === n);
+      const general = list(same.filter((s) => !s.feature).map((s) => s.name));
+      const special = [...new Map(same.filter((s) => s.feature).map((s) => [s.name, `\`${s.name}\` (only for ${s.feature})`])).values()];
+      const found = [general || 'no general name: add one', ...special.slice(0, MAX_NAMES)].join(', ');
       return [String(figma), n === figma ? found : `${n} (sizes are even): ${found}`];
     });
   table('Gaps, paddings and icon sizes (dp)', sizeRows(values.sizes, names.sizes));

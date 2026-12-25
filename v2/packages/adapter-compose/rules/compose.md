@@ -6,8 +6,8 @@
 
 ## 1. Values, in Compose
 - Colours, sizes, corners and text styles are names of the theme: `MaterialTheme.colors…`, `.dimens…`, `.shapes…`,
-  `.typography…`, or whatever this app has. Not in the lists: add it to the file the list names, as its neighbours are
-  written (often an extension: `val Colors.x`, `val BaseDimens.x`, `val Typography.x`).
+  `.typography…`, or whatever this app has. Not in the lists, or only there for another feature: add it to the file the list
+  names, as its neighbours are written (often an extension: `val Colors.x`, `val BaseDimens.x`, `val Typography.x`).
 - A text style carries font, size, weight and line height together. Start a new one from the closest style of the app
   (`.copy(…)`), so it keeps the app's font.
 - See-through white or black is a colour like any other: it gets a name too.
