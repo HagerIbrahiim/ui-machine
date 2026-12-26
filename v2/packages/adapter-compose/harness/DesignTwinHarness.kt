@@ -88,6 +88,7 @@ abstract class DesignTwinHarness {
             val density = activity.resources.displayMetrics.density
             val rootView = root.view
             val full = Bitmap.createBitmap(rootView.width, rootView.height, Bitmap.Config.ARGB_8888)
+            // Draw
             rootView.draw(Canvas(full))
             val harness = find(root.semanticsOwner.unmergedRootSemanticsNode) {
                 it.config.getOrNull(SemanticsProperties.TestTag) == HARNESS_ROOT
@@ -103,6 +104,7 @@ abstract class DesignTwinHarness {
             File(outDir, "$name.render.png").outputStream().use { frame.compress(Bitmap.CompressFormat.PNG, 100, it) }
             val nodes = JSONArray()
             val texts = JSONArray()
+            // Walks the semantics tree inside the harness frame and records element positions and properties into nodes and texts.
             fun walk(node: SemanticsNode) {
                 val tag = node.config.getOrNull(SemanticsProperties.TestTag)
                 when {
@@ -113,6 +115,7 @@ abstract class DesignTwinHarness {
                 node.children.forEach { walk(it) }
             }
             walk(harness)
+            // Bundles frame metadata & measurements
             val dump = JSONObject()
                 .put("frame", JSONObject().put("w", frameW).put("h", frameH))
                 .put("density", density.toDouble())
@@ -124,6 +127,7 @@ abstract class DesignTwinHarness {
                 .put("screenshot", "$name.render.png")
                 .put("nodes", nodes)
                 .put("texts", texts)
+            // Adds every laid-out box (tagged & untagged)
             allBoxes(harness.layoutInfo, origin, density, frame)?.let { dump.put("boxes", it) }
             File(outDir, "$name.raw.json").writeText(dump.toString(2))
         }
