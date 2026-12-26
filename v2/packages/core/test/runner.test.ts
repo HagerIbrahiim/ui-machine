@@ -1,5 +1,6 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import sharp from 'sharp';
 import { describe, expect, it } from 'vitest';
 import { fakeAdapter } from '@uim/adapter-fake';
 import {
@@ -34,12 +35,16 @@ function setup(
   opts: {
     files?: Record<string, string>;
     agent?: (repoDir: string) => Partial<AgentResult>;
+    /** What Claude does in the clean-up at the end. Nothing by default. */
+    cleanUp?: (repoDir: string) => Partial<AgentResult>;
     firstBuild?: RenderOutcome;
     adapter?: Parameters<typeof fakeAdapter>[0];
     /** Called when the final check draws, to see the files it measures. */
     onRender?: (repoDir: string) => void;
     /** What the code check says at each render; the last one stays. Nothing by default. */
     reviews?: string[][];
+    /** What the screen looks like, from the files. White by default. */
+    colour?: (repoDir: string) => string;
   } = {},
 ): Harness {
   const remote = makeRemote(opts.files ?? { 'fake-stack': '', 'common/A.txt': 'a', 'feature/B.txt': 'b' });
@@ -87,16 +92,18 @@ function setup(
           firstBuild: async () => opts.firstBuild ?? { ok: true, states: [], log: 'ok' },
           render: async () => {
             opts.onRender?.(project.repoDir);
+            const png = await sharp({ create: { width: 20, height: 10, channels: 3, background: opts.colour?.(project.repoDir) ?? '#ffffff' } }).png().toBuffer();
             const states = project.frames.map((f) => {
               mkdirSync(join(outDir, f.state), { recursive: true });
-              writeFileSync(join(outDir, f.state, 'side-by-side.png'), 'png');
+              writeFileSync(join(outDir, f.state, 'side-by-side.png'), png);
+              writeFileSync(join(outDir, f.state, 'app.png'), png);
               return {
                 state: f.state,
                 nodeId: f.nodeId,
                 verdict: 'pass' as const,
                 headline: 'no differences',
                 deltas: [],
-                renderPng: null,
+                renderPng: `${f.state}/app.png`,
                 sideBySidePng: `${f.state}/side-by-side.png`,
               };
             });
@@ -110,8 +117,9 @@ function setup(
           },
           runAgent: async (prompt) => {
             prompts.push(prompt);
-            const custom = opts.agent?.(project.repoDir) ?? {};
-            if (!opts.agent) writeFileSync(join(project.repoDir, 'common', 'Screen.txt'), 'screen');
+            const cleaning = prompt.includes('Your only task now: take out');
+            const custom = (cleaning ? opts.cleanUp : opts.agent)?.(project.repoDir) ?? {};
+            if (!opts.agent && !cleaning) writeFileSync(join(project.repoDir, 'common', 'Screen.txt'), 'screen');
             return {
               exitCode: 0,
               finalMessage: 'Built it.',
@@ -183,18 +191,18 @@ describe('runJob', () => {
   it('sends a screen with faults back until they are gone', async () => {
     const h = setup({ reviews: [['fault A', 'fault B'], ['fault B'], []] });
     const result = await runJob(request(), h.deps);
-    expect(h.prompts).toHaveLength(3);
+    expect(h.prompts).toHaveLength(4);
     expect(h.prompts[1]).toContain('- fault A\n- fault B');
     expect(h.prompts[1]).toContain('Built it.');
     expect(h.prompts[2]).not.toContain('fault A');
-    expect(result).toMatchObject({ status: 'done', costUsd: 1.5 });
+    expect(result).toMatchObject({ status: 'done', costUsd: 2 });
     expect(h.prs[0]!.title).toBe('UI: Challenge Card');
   });
 
   it('says that it is not finished when faults stay, and never calls it done', async () => {
     const h = setup({ reviews: [['fault A']] });
     const result = await runJob(request(), h.deps);
-    expect(h.prompts).toHaveLength(3);
+    expect(h.prompts).toHaveLength(4);
     expect(result).toMatchObject({ status: 'stopped', prUrl: 'local://pr/1' });
     expect(result.reason).toContain('not finished: 1 fault left');
     expect(h.prs[0]!.title).toBe('[Not finished] UI: Challenge Card');
@@ -214,6 +222,58 @@ describe('runJob', () => {
     const result = await runJob(request(), h.deps);
     expect(sh(h.remote, 'show', `${result.branch}:common/Screen.txt`)).toBe('version 1');
     expect(sh(h.remote, 'ls-tree', '-r', '--name-only', result.branch!)).not.toContain('Extra');
+  });
+
+  describe('the clean-up at the end', () => {
+    const TAGGED = 'screen testTag';
+    const cleanUp = async (clean: (repo: string) => Partial<AgentResult>, more: Parameters<typeof setup>[0] = {}) => {
+      const h = setup({ ...more, agent: write(TAGGED), cleanUp: (repo) => ({ finalMessage: 'Cleaned.', ...clean(repo) }) });
+      const result = await runJob(request(), h.deps);
+      return { h, result, screen: sh(h.remote, 'show', `${result.branch}:common/Screen.txt`) };
+    };
+    const write = (text: string) => (repo: string) => {
+      writeFileSync(join(repo, 'common', 'Screen.txt'), text);
+      return {};
+    };
+
+    it('takes out what only the measuring needed', async () => {
+      const { h, result, screen } = await cleanUp(write('screen'));
+      expect(h.prompts).toHaveLength(2);
+      expect(h.prompts[1]).toContain('Built it.');
+      expect(screen).toBe('screen');
+      expect(result).toMatchObject({ status: 'done', decisions: 'Cleaned.', costUsd: 1 });
+    });
+
+    it('is undone when a picture changed, and the PR shows the measured one', async () => {
+      const { h, result, screen } = await cleanUp(write('other'), {
+        colour: (repo) => (readFileSync(join(repo, 'common', 'Screen.txt'), 'utf8') === TAGGED ? '#0c479d' : '#f8f8f8'),
+      });
+      expect(screen).toBe(TAGGED);
+      expect(result).toMatchObject({ status: 'done', decisions: 'Built it.' });
+      expect(h.logs.join('\n')).toContain('the clean-up was undone: the picture changed in Won, Lost');
+      const shown = await sharp(readFileSync(join(h.deps.jobsRoot, request().id, 'out', 'Won', 'side-by-side.png'))).raw().toBuffer();
+      expect([...shown.subarray(0, 3)]).toEqual([0x0c, 0x47, 0x9d]);
+    });
+
+    it('is undone when Claude stops half way or the code check finds something new', async () => {
+      const half = await cleanUp((repo) => ({ ...write('half')(repo), usageLimited: true }));
+      expect(half).toMatchObject({ screen: TAGGED, result: { status: 'done' } });
+      const worse = await cleanUp(write('worse'), { reviews: [[], ['raw colour']] });
+      expect(worse).toMatchObject({ screen: TAGGED, result: { status: 'done' } });
+      expect(worse.h.prs[0]!.body).not.toContain('raw colour');
+    });
+
+    it('never stops the job, not even when Claude touches the measuring', async () => {
+      const { h, result, screen } = await cleanUp(
+        (repo) => {
+          writeFileSync(join(repo, 'design', 'render', 'states.txt'), 'cheat');
+          return write('screen')(repo);
+        },
+        { adapter: { agentEditable: ['design/render/states.txt'], checkAgentEdit: () => 'it is a cheat' } },
+      );
+      expect({ screen, status: result.status }).toEqual({ screen: TAGGED, status: 'done' });
+      expect(h.logs.join('\n')).toMatch(/the clean-up was undone: .*it is a cheat/);
+    });
   });
 
   it("gives Claude the full text of the repo's skill for the stack and logs it", async () => {

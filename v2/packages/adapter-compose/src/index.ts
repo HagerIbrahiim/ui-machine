@@ -74,6 +74,8 @@ export const composeAdapter: Adapter = {
   of its own. No tag on what the phone draws (status bar, home bar): that is never built. An app part you reuse gets the tag of its
   outermost layer only: what is inside it is found by its words and its place, so the sample needs exactly Figma's texts. Keep the
   tags together in one internal object, or where the app keeps its test tags. The tag goes before padding for a frame's outer size.
+  A drawing of many layers without words (a pattern, an illustration) is one image in the app: put one tag on the image, for
+  its whole group in Figma. The tags are only for measuring: a later step takes them out, so build nothing around them.
 - In ${RENDER_DIR}/UiRenderTest.kt change only the lines marked CALL (and add their imports): each one calls
   the sample of its state.
 - In ${RENDER_DIR}/ProjectTheme.kt replace the body with the app's own theme, set up exactly as the app sets

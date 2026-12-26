@@ -30,6 +30,7 @@ import {
 } from './raw-to-measured.ts';
 import { appHasFonts } from './app-fonts.ts';
 import { matchPlaces, placeDeltas, visibleLayers } from './match-places.ts';
+import { withPictures } from './one-picture.ts';
 import { matchTexts, textDeltas } from './match-texts.ts';
 import { designIds, LAYERS_FILE, parseLayerTags, uselessTags, withFigmaIds, type LayerTags } from './layer-tags.ts';
 import { listGradleModules } from './gradle.ts';
@@ -65,7 +66,7 @@ export const LINE_HEIGHT_TIP =
   "LineHeightStyle.Mode.Tight)`, once, in the app's text styles. If the repo's Compose has no `Mode.Tight` (it came with Compose " +
   'BOM 2026.05), no line style makes a line shorter than its font. Then write one shared text part that reports the height ' +
   '`lineCount × lineHeight` with `Modifier.layout` and centres the letters in it (measure with no maximum height, so nothing ' +
-  'is cut and longer texts still grow), and use it for these texts.';
+  'is cut and longer texts still grow), and use it for these texts. No numbers of its own per text.';
 
 const RENDER_TEST = 'uimachine.render.UiRenderTest';
 
@@ -251,8 +252,7 @@ export function composeBuildRunner(o: ComposeBuildOptions = {}): BuildRunner {
     if (expect.code !== 0 || !existsSync(expectedFile))
       throw new CompareError(`expectation for ${s.state}: ${expect.output.slice(0, 1500)}`);
     const expectedBytes = await readFile(expectedFile);
-    const screen = JSON.parse(await readFile(join(repo, s.screenFile), 'utf8')) as Screen;
-    const raw = await drawnLayers(s, screen);
+    const { screen, raw } = await drawnLayers(s);
     const measured = rawToMeasured({
       expected: JSON.parse(expectedBytes.toString('utf8')) as Expected,
       expectedBytes,
@@ -305,9 +305,11 @@ export function composeBuildRunner(o: ComposeBuildOptions = {}): BuildRunner {
     };
   }
 
-  /** What the harness measured, with what is inside reused components found by its words and its place. */
-  async function drawnLayers(s: RenderJob['states'][number], screen: Screen): Promise<RawDump> {
-    return matchPlaces(screen, matchTexts(screen, await rawDump(s)));
+  /** The design, and what the harness measured of it. What is inside reused components is found by its words and its place. */
+  async function drawnLayers(s: RenderJob['states'][number]): Promise<{ screen: Screen; raw: RawDump }> {
+    const dump = await rawDump(s);
+    const screen = withPictures(await readJson<Screen>(join(repo, s.screenFile)), dump);
+    return { screen, raw: matchPlaces(screen, matchTexts(screen, dump)) };
   }
 
   /** The harness only knows the app's tags. */
@@ -407,8 +409,7 @@ export function composeBuildRunner(o: ComposeBuildOptions = {}): BuildRunner {
   /** True when a text is higher on screen than its layer in Figma, by more than rounding. */
   async function textsTooTall(j: RenderJob): Promise<boolean> {
     for (const s of j.states) {
-      const screen = await readJson<Screen>(join(repo, s.screenFile));
-      const raw = await drawnLayers(s, screen);
+      const { screen, raw } = await drawnLayers(s);
       const heights = new Map(raw.nodes.filter((n) => n.textStyle).map((n) => [n.nodeId, n.height]));
       const tall = (n: ScreenNode): boolean =>
         (!!n.box && typeof n.font?.lineHeight?.value === 'number' && (heights.get(n.id) ?? 0) > n.box.h + 2) || (n.children ?? []).some(tall);

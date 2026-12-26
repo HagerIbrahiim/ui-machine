@@ -33,7 +33,7 @@ worker ── clone ──► write the design's frames ───► build box: 
                                                   │
         agent box (Claude, no secrets) ── render ─┘  up to 8 tries
                                                   │
-worker ◄─ final check without Claude ─────────────┘ ──► new branch + pictures + PR
+worker ◄─ final check without Claude, clean-up ───┘ ──► new branch + pictures + PR
 ```
 
 - The build box holds the project's secrets as environment variables and builds on **its own copy** of the

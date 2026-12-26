@@ -16,6 +16,7 @@ import { composeBuildRunner, figmaIdFindings, gradleErrors, moduleOfFile, newest
 import { builtPhoneChrome, fontDeltas, iconSizeDeltas, rawToMeasured, textFitDeltas } from '../src/raw-to-measured.ts';
 import { designPlaces, matchPlaces, placeDeltas } from '../src/match-places.ts';
 import { matchTexts, textDeltas } from '../src/match-texts.ts';
+import { withPictures } from '../src/one-picture.ts';
 import { appHasFonts } from '../src/app-fonts.ts';
 import { appColors } from '../src/app-colors.ts';
 import { appComponents } from '../src/app-components.ts';
@@ -1067,6 +1068,32 @@ describe('layers without a tag', () => {
     expect(placeDeltas(screen, wrong)).toMatchObject([{ severity: 'high', nodeId: 'i', field: 'place', expected: '20 x 20 at 40, 30' }]);
     const old = { ...raw(), boxes: undefined };
     expect(placeDeltas(screen, matchPlaces(screen, old))).toEqual([]);
+  });
+});
+
+describe('a drawing of many layers', () => {
+  const line = (id: string, x: number) => ({ id, name: 'Vector', type: 'VECTOR', asset: true, absolute: true, box: { w: 10, h: 10, x: 100 + x, y: 100 } });
+  const pattern = { id: 'p', name: 'Pattern', type: 'FRAME', box: { w: 300, h: 100, x: 100, y: 100 }, fills: [{ type: 'solid' }], children: [line('v1', 0), line('v2', 150)] };
+  const screenOf = (...children: object[]) =>
+    ({ nodes: [{ id: 'f', name: 'Card', type: 'FRAME', box: { w: 300, h: 100, x: 100, y: 100 }, children }] }) as Parameters<typeof withPictures>[0];
+  const raw = (node: object) => ({
+    frame: { w: 300, h: 100 }, density: 1, texts: [], boxes: [],
+    nodes: [{ nodeId: 'f', x: 0, y: 0, width: 300, height: 100 }, { nodeId: 'p', x: 0, y: 0, width: 300, height: 100, ...node }],
+  });
+  const missing = (screen: Parameters<typeof withPictures>[0], node: object) => {
+    const seen = withPictures(screen, raw(node));
+    return placeDeltas(seen, matchPlaces(seen, raw(node))).map((d) => d.nodeId);
+  };
+
+  it('is one layer when the app shows it as one image', () => {
+    expect(missing(screenOf(pattern), { picture: true })).toEqual([]);
+    expect(iconSizeDeltas(withPictures(screenOf(pattern), raw({ picture: true })), raw({ picture: true, width: 200 }))).toMatchObject([{ nodeId: 'p', severity: 'high' }]);
+  });
+
+  it('still answers for every layer when there is no image, or when it has words', () => {
+    expect(missing(screenOf(pattern), {})).toEqual(['v1', 'v2']);
+    const words = { ...pattern, children: [...pattern.children, { id: 't', type: 'TEXT', text: 'Go', box: { w: 9, h: 9 } }] };
+    expect(missing(screenOf(words), { picture: true })).toEqual(['v1', 'v2']);
   });
 });
 

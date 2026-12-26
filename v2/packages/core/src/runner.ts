@@ -16,7 +16,8 @@ import {
   saveFiles,
 } from './git.ts';
 import type { Logger } from './logger.ts';
-import { buildFixPrompt, buildPrompt } from './prompt.ts';
+import { changedStates, keepPictures, putPicturesBack } from './pictures.ts';
+import { buildCleanUpPrompt, buildFixPrompt, buildPrompt } from './prompt.ts';
 import { pullRequestBody, renderText } from './report.ts';
 import { restoreScratch, snapshotScratch } from './scratch.ts';
 import { findProjectSkills } from './skills.ts';
@@ -60,7 +61,7 @@ const count = (faults: readonly string[]) => (faults.length === 1 ? '1 fault' : 
 const MAX_FIX_ROUNDS = 2;
 
 /**
- * One job, start to end: clone → design → first build → Claude → final check → branch + PR.
+ * One job, start to end: clone → design → first build → Claude → final check → clean-up → branch + PR.
  * A StopError ends it with a clear reason. A UsageLimitError is passed up so the queue can pause.
  */
 export async function runJob(req: JobRequest, deps: RunnerDeps): Promise<JobResult> {
@@ -229,6 +230,7 @@ export async function runJob(req: JobRequest, deps: RunnerDeps): Promise<JobResu
 
     // 7. A screen with faults goes back to be fixed, by a Claude that did not write it.
     let faults = faultsOf(final.states, final.review);
+    let claudeEnded = false;
     for (let round = 1; faults.length > 0 && round <= MAX_FIX_ROUNDS; round++) {
       log.info(renderText(final, 'out'));
       step(`Claude is writing the UI: fixing ${count(faults)} (round ${round} of ${MAX_FIX_ROUNDS})`);
@@ -253,7 +255,44 @@ export async function runJob(req: JobRequest, deps: RunnerDeps): Promise<JobResu
         if (!again.ok) throw new StopError(`the final check failed (${again.kind}).`);
         final = again;
       }
+      claudeEnded = ended;
       if (ended) break;
+    }
+
+    // 8. What was only there for the measuring goes out. Undone when a picture changed.
+    const outDir = join(deps.jobsRoot, req.id, 'out');
+    if (!claudeEnded) {
+      step('cleaning up what was only there for the check');
+      const measured = await saveFiles(repoDir);
+      const measuredScratch = await snapshotScratch(repoDir, adapter.scratchPaths);
+      const pictures = await keepPictures(outDir, final.states);
+      const known = new Set(final.review);
+      const cleaner = await boxes.runAgent(buildCleanUpPrompt(prompt, decisions));
+      if (cleaner.costUsd !== null) costUsd = (costUsd ?? 0) + cleaner.costUsd;
+
+      const whyNot = async (): Promise<string | null> => {
+        if (cleaner.usageLimited || cleaner.loginRefused || cleaner.exitCode !== 0 || /^\s*STOPPED:/i.test(cleaner.finalMessage))
+          return 'Claude did not finish it';
+        if ((await saveFiles(repoDir)) === measured) return null;
+        const after = await check();
+        if (!after.ok) return `the screen cannot be drawn any more (${after.kind})`;
+        const added = (after.review ?? []).filter((f) => !known.has(f));
+        if (added.length > 0) return `the code check found something new: ${added[0]}`;
+        const other = await changedStates(outDir, pictures, after.states);
+        return other.length > 0 ? `the picture changed in ${other.join(', ')}` : null;
+      };
+      // The screen is finished without this step, so a clean-up that goes wrong never stops the job.
+      const undo = await whyNot().catch((e: unknown) => {
+        if (e instanceof StopError) return e.reason;
+        throw e;
+      });
+      if (undo) {
+        log.step(`the clean-up was undone: ${undo}`);
+        await restoreFiles(repoDir, measured);
+        await restoreScratch(repoDir, adapter.scratchPaths, measuredScratch);
+      } else decisions = cleaner.finalMessage;
+      // The pull request shows the pictures that were measured.
+      await putPicturesBack(outDir, pictures);
     }
     const changed = await changedPaths(repoDir, baseSha);
     states = final.states;
@@ -261,7 +300,7 @@ export async function runJob(req: JobRequest, deps: RunnerDeps): Promise<JobResu
     const warnings = (await adapter.warnings?.(project)) ?? [];
     for (const w of warnings) log.step(`WARNING: ${w}`);
 
-    // 8. Nothing forbidden, then branch, pictures and PR.
+    // 9. Nothing forbidden, then branch, pictures and PR.
     const bad = forbiddenChanges(changed, forbidden);
     if (bad.length > 0)
       throw new StopError(`the change touches files the machine must not change: ${bad.join(', ')}`);
@@ -286,7 +325,6 @@ export async function runJob(req: JobRequest, deps: RunnerDeps): Promise<JobResu
     renewCredentials(repoDir, pushTo);
     await git(repoDir, ['push', '--quiet', 'origin', `HEAD:refs/heads/${branch}`]);
 
-    const outDir = join(deps.jobsRoot, req.id, 'out');
     const pictures = states.flatMap((s) => (s.sideBySidePng ? [s.sideBySidePng] : []));
     if (pictures.length > 0) {
       await pushFilesToBranch({

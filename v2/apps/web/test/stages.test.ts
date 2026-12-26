@@ -10,10 +10,11 @@ describe('stages', () => {
       'first build (the project must build before any change)',
       'Claude is writing the UI (at most 3 renders)',
       'checking the result again without Claude',
+      'cleaning up what was only there for the check',
       'pushing branch ui-machine/card',
       'pull request ready: https://example.com/1',
     ];
-    expect(lines.map(stageOf)).toEqual([0, 0, 1, 2, 3, 4, 5, 5]);
+    expect(lines.map(stageOf)).toEqual([0, 0, 1, 2, 3, 4, 4, 5, 5]);
     expect(STAGES).toHaveLength(6);
   });
 

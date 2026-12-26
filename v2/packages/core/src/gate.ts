@@ -16,7 +16,7 @@ export function faultsOf(states: readonly StateMeasure[], review: readonly strin
     const blind = s.notMeasured?.length ?? 0;
     if (s.layers && 1 - blind / s.layers < MIN_MEASURED)
       out.push(
-        `${s.state}: only ${s.layers - blind} of ${s.layers} layers could be measured. Tag these, or build them so that they are layers of their own: ${s.notMeasured!.slice(0, 12).join(', ')}`,
+        `${s.state}: only ${s.layers - blind} of ${s.layers} layers could be measured. Tag these. A drawing the app shows as one image needs one tag, on the image, for its whole group in Figma: ${s.notMeasured!.slice(0, 12).join(', ')}`,
       );
   }
   return [...out, ...review];

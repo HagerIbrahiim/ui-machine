@@ -135,9 +135,7 @@ abstract class DesignTwinHarness {
      * version has no such method, and then only tagged layers and texts are measured.
      */
     private fun allBoxes(root: LayoutInfo, origin: Rect, density: Float, image: Bitmap): JSONArray? {
-        val children = root.javaClass.methods.firstOrNull {
-            it.name.startsWith("getChildren") && it.parameterCount == 0 && List::class.java.isAssignableFrom(it.returnType)
-        } ?: return null
+        if (childrenOf(root) == null) return null
         val out = JSONArray()
         val seen = mutableSetOf<List<Int>>()
         fun add(at: LayoutCoordinates) {
@@ -165,10 +163,20 @@ abstract class DesignTwinHarness {
             if (!layout.isPlaced) return
             layout.getModifierInfo().forEach { add(it.coordinates) }
             add(layout.coordinates)
-            (children.invoke(layout) as List<*>).forEach { if (it is LayoutInfo) walk(it) }
+            childrenOf(layout)?.forEach { if (it is LayoutInfo) walk(it) }
         }
         return runCatching { walk(root) }.map { out }.getOrNull()
     }
+
+    private fun childrenOf(layout: LayoutInfo): List<*>? = layout.javaClass.methods.firstOrNull {
+        it.name.startsWith("getChildren") && it.parameterCount == 0 && List::class.java.isAssignableFrom(it.returnType)
+    }?.invoke(layout) as List<*>?
+
+    /** One image with nothing laid out inside it. Every image, also one from a library, is drawn by a "…Painter…" modifier. */
+    private fun isPicture(layout: LayoutInfo): Boolean = runCatching {
+        childrenOf(layout)?.isEmpty() == true &&
+            layout.getModifierInfo().any { it.modifier.javaClass.simpleName.contains("Painter") }
+    }.getOrDefault(false)
 
     private fun findRoot(view: View): ViewRootForTest? {
         if (view is ViewRootForTest) return view
@@ -197,6 +205,7 @@ abstract class DesignTwinHarness {
             .put("width", dp(b.width))
             .put("height", dp(b.height))
             .put("visible", !cutOff)
+            .put("picture", isPicture(node.layoutInfo))
         // Pixel just inside the left edge, vertically centred: the node's painted background.
         val sx = (b.left - origin.left + 3 * density).roundToInt().coerceIn(0, image.width - 1)
         val sy = (b.top - origin.top + b.height / 2).roundToInt().coerceIn(0, image.height - 1)

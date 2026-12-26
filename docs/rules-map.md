@@ -54,6 +54,9 @@ better measuring, not a sentence.
 | `Mode.Tight` needs `Trim.Both` | tip and check only | Was in three places; a phone fact, not a rule |
 | "Without `Mode.Tight`, do not work around it" | tip, turned around | The proof of concept's way is now the way for an older Compose |
 | "Or a difference is clearly not a code problem", "list what is left" | **5, turned around** | It let a card without its buttons be delivered |
+| (new) "Write the code as if nobody measured it" | 2 | A trial left test tags, sample-only options and a picture in 139 pieces in the pull request |
+| (new) "Match what the eye sees", up to 2dp | 5 | The same trial closed differences nobody sees with numbers that fit one picture |
+| (new) "The check can be wrong" | 5 | Good code is not made worse to please a check. Claude explains, a person decides |
 | "Never force a text's height" | gone | The check sees letters that are cut |
 
 ## When a screen is finished
@@ -66,9 +69,16 @@ After Claude says so, the machine measures again (`gate.ts`).
 | A picture the app loads later | Something cut off, missing, or a text more than 8dp too high or low |
 | A size that was made even | A line of the code check |
 | An effect a phone cannot draw | Less than 70% of the visible layers measured |
-| | A module the change touches that does not build, also when the screen is drawn in another one |
+| Up to 2dp that only a trick would close | A module the change touches that does not build, also when the screen is drawn in another one |
 
 The limit is on the work, not on the PC: a job may work 90 minutes, and its builds do not count. One build may take an hour.
 
 A screen with faults goes back at most twice, to a Claude that did not write it (the proof of concept worked like this). A fix that makes it
 worse is undone. If faults are still left, the job ends as **not finished**, and the pull request says "[Not finished]".
+That is also what happens when Claude says that the check is wrong: it explains, and a person looks.
+
+A drawing without words that the app shows as one image is measured as one layer (`one-picture.ts`), however many layers Figma has.
+
+**Clean-up, before the pull request.** Claude takes out what only the measuring needed (test tags, sample-only options). The
+machine draws the screen again and compares the pictures (`pictures.ts`). A changed picture, a new line of the code check or a
+build error undoes the clean-up. The report keeps the numbers and pictures from before it: without tags there is less to measure.

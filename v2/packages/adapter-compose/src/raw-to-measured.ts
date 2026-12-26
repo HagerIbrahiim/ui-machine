@@ -14,6 +14,8 @@ export interface RawNode {
   y: number;
   width: number;
   height: number;
+  /** One image with nothing laid out inside it. Missing in older dumps. */
+  picture?: boolean;
   /** False when a parent or the edge of the screen cuts all of it off. */
   visible?: boolean;
   bgSample?: string;

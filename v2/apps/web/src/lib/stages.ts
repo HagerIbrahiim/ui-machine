@@ -13,7 +13,7 @@ const SIGNS: RegExp[] = [
   /design from figma/i,
   /^first build/i,
   /^claude is writing/i,
-  /^checking the result/i,
+  /^(checking the result|cleaning up)/i,
   /^(pushing branch|pull request ready)/i,
 ];
 
