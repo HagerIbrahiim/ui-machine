@@ -15,22 +15,7 @@ It builds **the look only**, with sample data. Connecting the ViewModel and the 
 
 It runs on your own PC, with your own Claude, Bitbucket and Figma accounts. Plan about 1 hour. Most of it is waiting.
 
-### The setup in short
-
-1. Install **Docker** and **Git**.
-2. Download this repo.
-3. In Bitbucket, make your own free workspace and an **OAuth client** in it. It gives you a Client ID and a Secret.
-4. Make your own copy of the Figma file, if you cannot edit it.
-5. Run the setup script and paste the Client ID and the Secret. The first build takes 20 to 40 minutes.
-
-The guide for your PC has every click and command.
-
-## Use it
-
-1. Open <http://localhost:3000>.
-2. The first time, connect Claude and Figma under **Accounts**. Each step is shown there.
-3. Open the UI Machine plugin in Figma. Press **New screen**, paste the link of the Figma screen, and press **Build**.
-4. Watch the steps. At the end you get a picture of Figma next to the built screen, and the pull request link.
+The guide ends when the website opens. **The website shows you the rest.**
 
 ## More
 
