@@ -1,6 +1,6 @@
 # UI Machine: setup on Linux
 
-On Windows? Use [README-setup.md](README-setup.md).
+On Windows? Use [README-setup.md](README-setup.md). On a Mac? Use [README-setup-mac.md](README-setup-mac.md).
 
 Turns a Figma frame into a Jetpack Compose screen and opens a pull request on Bitbucket.
 It runs on your PC, with your own accounts.

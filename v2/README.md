@@ -1,6 +1,6 @@
 # UI Machine v2: notes for developers
 
-> **Only want to use it?** Follow the setup guide: [Windows](README-setup.md) or [Linux](README-setup-linux.md).
+> **Only want to use it?** Follow the setup guide: [Windows](README-setup.md), [Mac](README-setup-mac.md) or [Linux](README-setup-linux.md).
 > This page explains how the code works inside.
 
 Figma frames in, verified UI code out, as a pull request. Spec: [`../docs/spec.md`](../docs/spec.md).

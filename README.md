@@ -10,9 +10,20 @@ It builds **the look only**, with sample data. Connecting the ViewModel and the 
 | Your PC | Follow this guide |
 |---|---|
 | **Windows** | **[Setup on Windows](v2/README-setup.md)** |
+| **Mac** (Intel only, for now) | **[Setup on Mac](v2/README-setup-mac.md)** |
 | **Linux** | **[Setup on Linux](v2/README-setup-linux.md)** |
 
 It runs on your own PC, with your own Claude, Bitbucket and Figma accounts. Plan about 1 hour. Most of it is waiting.
+
+### The setup in short
+
+1. Install **Docker** and **Git**.
+2. Download this repo.
+3. In Bitbucket, make your own free workspace and an **OAuth client** in it. It gives you a Client ID and a Secret.
+4. Make your own copy of the Figma file, if you cannot edit it.
+5. Run the setup script and paste the Client ID and the Secret. The first build takes 20 to 40 minutes.
+
+The guide for your PC has every click and command.
 
 ## Use it
 
