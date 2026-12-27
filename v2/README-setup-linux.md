@@ -59,20 +59,6 @@ Open <http://localhost:3000> and press **Continue with Bitbucket**, then **Accep
 
 **That's it.** The website takes you through the rest: connect Claude, connect Figma, add your project, build your first screen.
 
-### Two things the website does not tell you
-
-**1. You can only view the design file?** Make your own copy first: open it in the browser, click the **file name**,
-press **Duplicate to drafts**, and take your frame links from the copy. No such button? Ask the owner for **edit** access.
-
-**2. Your project is Mobil Care?** It needs three build values (your project > **Build values**). Copy them from your
-`local.properties`. Only a repo **admin** on Bitbucket can add them.
-
-| Name to type | Line in `local.properties` | Tick "Not secret"? |
-|---|---|---|
-| `AUTH_TOKEN` | `authToken` | No |
-| `MOBILAWY_USERNAME` | `mobilawyUsername` | Yes |
-| `MOBILAWY_TOKEN` | `mobilawyToken` | No |
-
 ---
 
 ## Every day
@@ -94,23 +80,3 @@ docker compose --profile images build
 ```bash
 docker compose up -d
 ```
-
-## When something fails
-
-If the setup stops, fix the problem and run it again. It keeps your answers.
-
-| You see | Do this |
-|---|---|
-| `Docker is not running` | Run `sudo systemctl enable --now docker`, then the setup again |
-| `Your user may not use Docker yet` | Do the second command of step 1, then restart the PC |
-| `Open the plugin in this design's file` | Open the link's file in the Figma desktop app, then Figma menu > **Plugins > Development > UI Machine**. The page goes on by itself |
-| The plugin does not open in the file | Use a file you can **edit**, or your own copy (see step 4), and paste links from that file |
-| `Component set for node has existing errors` | A component in the design is broken. In your copy, right-click it > **Detach instance**, then **Run again**. [More](../docs/figma-component-error.md) |
-| `The login with Bitbucket failed` | The Secret is wrong or was changed. Ask Hager for the current one and run the setup again |
-| Bitbucket error or `401` | Website > **Accounts** > **Connect again** next to Bitbucket |
-| `You can read ... but not push to it` | Ask for write access to the repo |
-| `low disk` | Free some space on the disk |
-| `the project does not build before any change` | Open the job's logs. `Could not resolve com.trianglz...` means a build value is missing or wrong: check the Mobil Care values in step 4, then press **Run again** |
-| A build is killed or very slow | Close other programs. Builds need a lot of memory |
-
-Still stuck? Send the job's logs. **Never send** the files in `~/.uim`: they are your secrets.

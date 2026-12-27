@@ -187,12 +187,12 @@ if ($NoStart) { Say ''; Say 'Done. Start later with:  docker compose --profile i
 Step 'Building (the first time takes 20-40 minutes: the Android image is big)'
 
 docker compose --profile images build
-if ($LASTEXITCODE -ne 0) { Stop-Setup 'The build failed. Scroll up for the first red error, and see README-setup.md, "When something fails".' }
+if ($LASTEXITCODE -ne 0) { Stop-Setup 'The build failed. Scroll up for the first red error.' }
 Good 'Built'
 
 Step 'Starting'
 docker compose up -d
-if ($LASTEXITCODE -ne 0) { Stop-Setup 'Could not start. See README-setup.md, "When something fails".' }
+if ($LASTEXITCODE -ne 0) { Stop-Setup 'Could not start.' }
 if ($bbSecret) {
   # Secrets are read only at the start, and "up" does not restart a program because a secret file changed.
   docker compose restart web worker

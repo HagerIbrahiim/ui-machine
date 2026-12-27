@@ -114,11 +114,11 @@ if [ "${1:-}" = --no-start ]; then say 'Done. Start later with: docker compose -
 
 # ----------------------------------------------------------------------------------------------------
 step 'Building (the first time takes 20-40 minutes: the Android image is big)'
-docker compose --profile images build || stop 'The build failed. Scroll up for the first error, and see README-setup-linux.md, "When something fails".'
+docker compose --profile images build || stop 'The build failed. Scroll up for the first error.'
 good 'Built'
 
 step 'Starting'
-docker compose up -d || stop 'Could not start. See README-setup-linux.md, "When something fails".'
+docker compose up -d || stop 'Could not start.'
 # Secrets are read only at the start, and "up" does not restart a program because a secret file changed.
 if [ -n "$new_secret" ]; then
   docker compose restart web worker || stop 'Could not restart with the new Secret. Run: docker compose restart web worker'
