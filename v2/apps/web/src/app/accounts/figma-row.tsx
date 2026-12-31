@@ -90,7 +90,9 @@ export function FigmaRow({ figma, plugin }: { figma: FigmaView; plugin: boolean 
       {open && (
         <div className="mt-5 rounded-2xl border border-spark/40 bg-ink-950/50 p-5 text-sm">
           {login.state === 'starting' && <p role="status">Opening Figma…</p>}
-          {login.state === 'saving' && <p role="status">Signed in. Saving your login…</p>}
+          {login.state === 'saving' && (
+            <p role="status">Signed in. Saving your login… This takes up to a minute.</p>
+          )}
           {screen && (
             <>
               <p>
