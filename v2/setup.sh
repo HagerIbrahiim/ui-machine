@@ -19,7 +19,19 @@ open_page() { say "Open: $1"; if command -v xdg-open >/dev/null; then xdg-open "
 
 # The value of a setting in .env from a previous run, or nothing.
 old() { if [ -f .env ]; then sed -n "s/^$1=//p" .env | tail -1; fi; }
-ask_secret() { read -rsp "  $1: " REPLY; echo; REPLY=$(printf '%s' "$REPLY" | tr -d '[:space:]'); }
+# True when this can be a Bitbucket Secret: one long word. A paste that failed leaves a stray character or nothing.
+is_secret() { [ "${#1}" -ge 20 ] && case "$1" in *[![:graph:]]*) false ;; esac; }
+# Asks until the paste worked. With "keep" as $2, just Enter gives an empty answer: keep the saved one.
+ask_secret() {
+  while :; do
+    read -rsp "  $1: " REPLY || stop 'The Bitbucket Secret is needed to log in. Nothing was changed.'
+    echo
+    REPLY=$(printf '%s' "$REPLY" | tr -d '[:space:]')
+    if is_secret "$REPLY" || { [ "${2:-}" = keep ] && [ -z "$REPLY" ]; }; then return; fi
+    warn 'That is not a Bitbucket Secret: the paste did not work, or something else was copied.'
+    say '    Copy the Secret again, paste it here (Ctrl+Shift+V, or Cmd+V on a Mac), and press Enter. Ctrl+C stops the setup.'
+  done
+}
 
 # ----------------------------------------------------------------------------------------------------
 step 'Checking this PC'
@@ -72,11 +84,10 @@ fi
 f=$home/bitbucket-client-secret
 if [ "$bitbucket_id" = "$team_id" ]; then whose="the team's Bitbucket Secret (ask Hager for it)"; else whose='the Secret of your own Bitbucket app'; fi
 # A saved Secret works only with the app it came from.
-if [ "$old_id" = "$bitbucket_id" ] && [ -s "$f" ]; then
-  ask_secret "Paste $whose. Hidden; Enter = keep the saved one"
+if [ "$old_id" = "$bitbucket_id" ] && [ -s "$f" ] && is_secret "$(tr -d '[:space:]' < "$f")"; then
+  ask_secret "Paste $whose. Hidden; Enter = keep the saved one" keep
 else
   ask_secret "Paste $whose. Nothing shows while you paste; press Enter after"
-  [ -n "$REPLY" ] || stop 'The Bitbucket Secret is needed to log in. Nothing was changed.'
 fi
 new_secret=$REPLY
 if [ -n "$new_secret" ]; then printf '%s' "$new_secret" > "$f"; good 'Saved the Bitbucket Secret'; else good 'Kept the saved Bitbucket Secret'; fi

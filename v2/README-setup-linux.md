@@ -43,7 +43,8 @@ bash ~/ui-machine/v2/setup.sh
 
 Run this same command any time you need the setup again. It works from any folder.
 
-It asks for the team's **Bitbucket Secret**. Paste it and press Enter: nothing shows while you paste.
+It asks for the team's **Bitbucket Secret**. To paste it, press **Ctrl+Shift+V**, then press Enter.
+Nothing shows while you paste. If the paste did not work, the script says so and asks again.
 Treat it like a password: never put it in Git, a group chat or a ticket.
 
 **You set this up before, with your own Bitbucket app?** Press Enter to change to the team app, then paste the team's

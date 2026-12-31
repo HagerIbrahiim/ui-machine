@@ -41,7 +41,8 @@ it("gives the setup script's Figma to the person who logs in next, once", async 
   const first = await setup(open('/connect-figma/setup?key=good'));
   expect(first.headers.get('location')).toBe('http://localhost:3000/login');
   expect(claimed).toEqual([]);
-  const { name, value } = first.cookies.get('uim_figma_setup')!;
+  const { name, value, maxAge } = first.cookies.get('uim_figma_setup')!;
+  expect(maxAge).toBe(3600);
   const login = await callback(open('/auth/bitbucket/callback?code=c&state=s', `${name}=${value}`), params);
   expect(login.headers.get('location')).toBe('http://localhost:3000/');
   expect(claimed).toEqual([[7, 'good']]);

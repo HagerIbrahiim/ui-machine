@@ -1,6 +1,6 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import { claimFigma } from '@uim/store';
-import { SETUP_COOKIE, connectCookie } from '@/lib/connect-cookie';
+import { SETUP_COOKIE, SETUP_SECONDS, connectCookie } from '@/lib/connect-cookie';
 import { onPublicAddress } from '@/lib/public-address';
 import { machine } from '@/lib/server';
 import { currentUser } from '@/lib/session';
@@ -18,7 +18,7 @@ export async function GET(req: NextRequest) {
   const user = await currentUser();
   if (!user) {
     const res = NextResponse.redirect(new URL('/login', publicUrl));
-    res.cookies.set(SETUP_COOKIE, key, connectCookie(publicUrl));
+    res.cookies.set(SETUP_COOKIE, key, connectCookie(publicUrl, SETUP_SECONDS));
     return res;
   }
   if (await claimFigma(sql, user.id, key)) return NextResponse.redirect(new URL('/', publicUrl));

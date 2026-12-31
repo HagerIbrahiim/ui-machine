@@ -27,6 +27,21 @@ function Ask-Secret($question) {
   finally { [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($b) }
 }
 
+# True when this can be a Bitbucket Secret: one long word. A paste that failed leaves a stray character or nothing.
+function Test-Secret($text) { return "$text" -cmatch '^[\x21-\x7E]{20,}$' }
+
+# Asks until the paste worked. With $canKeep, just Enter gives an empty answer: keep the saved one.
+function Ask-BitbucketSecret($question, $canKeep) {
+  while ($true) {
+    $s = Ask-Secret $question
+    # In a hidden question some windows type Ctrl+V as a character and do not paste, so the paste is done here.
+    if ($s.Contains([string][char]0x16)) { $s = "$(Get-Clipboard -Raw)".Trim() }
+    if ((Test-Secret $s) -or ($canKeep -and -not $s)) { return $s }
+    Warn 'That is not a Bitbucket Secret: the paste did not work, or something else was copied.'
+    Say '      Copy the Secret again, then right-click here to paste it, and press Enter. (Ctrl+C stops the setup.)'
+  }
+}
+
 # Writes a private file: no BOM, no newline, readable only by this Windows user.
 function Write-Private($path, $value) {
   [IO.File]::WriteAllText($path, $value)
@@ -147,13 +162,12 @@ if ($oldId -and $oldId -ne $teamId) {
 
 $f = Join-Path $uimHome 'bitbucket-client-secret'
 # A saved Secret works only with the app it came from.
-$have = ($oldId -eq $bbId) -and (Test-Path $f) -and ((Get-Item $f).Length -gt 0)
+$have = ($oldId -eq $bbId) -and (Test-Path $f) -and (Test-Secret ([IO.File]::ReadAllText($f).Trim()))
 $whose = if ($bbId -eq $teamId) { "the team's Bitbucket Secret (ask Hager for it)" } else { 'the Secret of your own Bitbucket app' }
 $q = if ($have) { "  Paste $whose. Hidden; Enter = keep the saved one" } else { "  Paste $whose. Nothing shows while you paste; press Enter after" }
-$bbSecret = Ask-Secret $q
+$bbSecret = Ask-BitbucketSecret $q $have
 if ($bbSecret) { Write-Private $f $bbSecret; Good 'Saved the Bitbucket Secret' }
-elseif ($have) { Good 'Kept the saved Bitbucket Secret' }
-else { Stop-Setup 'The Bitbucket Secret is needed to log in. Nothing was changed.' }
+else { Good 'Kept the saved Bitbucket Secret' }
 
 # ---------------------------------------------------------------------------------------------------
 Step 'Claude'
