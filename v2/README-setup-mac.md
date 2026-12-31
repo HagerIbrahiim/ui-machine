@@ -51,8 +51,9 @@ Secret. After it, open the website > **Accounts** and press **Connect again** ne
 
 Then it builds everything: **20 to 40 minutes** the first time. Leave it open.
 
-Near the end, the script prints a link after **Open:**. Open it in your browser: it shows Figma. Press **Log in with browser** and sign in, once. If you see **Welcome to
-Firefox**, press **Continue**. If it asks to open the Figma app, allow it.
+Near the end, the script prints a link after **Open:**. Open it in your browser: it shows Figma.
+Press **Log in with browser** and sign in.
+Then press **Open the desktop app**, once, and wait: the page says **Done** when your Figma is saved.
 
 You have **10 minutes** to sign in. Missed it? Nothing breaks: the setup goes on, and you connect Figma later on the
 website, under **Accounts** > **Connect**.

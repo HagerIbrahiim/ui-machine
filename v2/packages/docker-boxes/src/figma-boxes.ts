@@ -36,7 +36,7 @@ export const screenPassword = (): string =>
  * log. 127.0.0.1, not localhost: the website's login cookie is for localhost, and must not go to the box.
  */
 export function screenUrl(port: string, password: string): string {
-  return `http://127.0.0.1:${port}/vnc.html?autoconnect=1&reconnect=1&resize=scale#password=${password}`;
+  return `http://127.0.0.1:${port}/#password=${password}`;
 }
 
 /** Only the file, without what people paste after it. */
@@ -91,7 +91,7 @@ export class FigmaBoxes {
         { env: [`VNC_PASSWORD=${password}`], screen: true },
         AbortSignal.any([signal, timeout]),
         async (box, host, stopped) => {
-          await this.until(stopped, async () => (await fetch(`http://${host}:${SCREEN_PORT}/vnc.html`)).ok);
+          await this.until(stopped, async () => (await fetch(`http://${host}:${SCREEN_PORT}/`)).ok);
           const { Ports } = (await box.inspect()).NetworkSettings;
           const port = Ports[`${SCREEN_PORT}/tcp`]?.[0]?.HostPort;
           if (!port) throw new Error('the Figma screen has no port');

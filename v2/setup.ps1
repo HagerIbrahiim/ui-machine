@@ -235,6 +235,7 @@ docker compose exec -T worker node --import tsx apps/worker/src/figma-setup.ts |
     'CONNECTED' { Good 'Figma is connected already'; $say.done = 'before' }
     'SCREEN' {
       Say '  A page with Figma opens. Press "Log in with browser" there and sign in with your Figma account.'
+      Say '  Then press "Open the desktop app", once. The page says when it is done.'
       Say '  Use an account that can edit the design file, or your own copy of it. You have 10 minutes.'
       Say "  No page? Open this: $rest"
       Start-Process $rest

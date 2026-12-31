@@ -1,0 +1,13 @@
+{
+  "policies": {
+    "AutoLaunchProtocolsFromOrigins": [{ "protocol": "figma", "allowed_origins": ["https://www.figma.com"] }],
+    "DisableAppUpdate": true,
+    "DisableProfileImport": true,
+    "DisableTelemetry": true,
+    "DontCheckDefaultBrowser": true,
+    "Handlers": { "schemes": { "figma": { "action": "useSystemDefault", "ask": false } } },
+    "OverrideFirstRunPage": "",
+    "OverridePostUpdatePage": "",
+    "SkipTermsOfUse": true
+  }
+}

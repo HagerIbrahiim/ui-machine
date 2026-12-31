@@ -24,8 +24,12 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
  && ln -s /opt/ff/firefox /usr/local/bin/firefox \
  && printf "[Desktop Entry]\nType=Application\nName=Firefox\nExec=/opt/ff/firefox %%u\nMimeType=text/html;x-scheme-handler/http;x-scheme-handler/https;\n" \
       > /usr/share/applications/firefox.desktop \
+ && printf "[Desktop Entry]\nType=Application\nName=Figma\nExec=/home/app/open-link.sh %%u\nMimeType=x-scheme-handler/figma;\n" \
+      > /usr/share/applications/uim-open-link.desktop \
  && update-desktop-database /usr/share/applications \
  && rm -rf /var/lib/apt/lists/*
+# No first-run questions, and Figma's links open without asking.
+COPY v2/images/figma/firefox-policies.json /opt/ff/distribution/policies.json
 
 RUN useradd -m app
 USER app
@@ -33,16 +37,20 @@ ENV HOME=/home/app PATH=/home/app/.bun/bin:/usr/local/bin:/usr/bin:/bin DISPLAY=
 
 # Bun runs Design Twin's server and the export server.
 RUN curl -fsSL https://bun.sh/install | bash -s "bun-v1.4.5" && bun add -g @design-twin/dtwin@0.2.0
+WORKDIR /home/app
 RUN mkdir -p /home/app/.config
 VOLUME ["/home/app/.config"]
 
 COPY --chown=app v2/images/figma/start.sh /home/app/start.sh
 COPY --chown=app v2/images/figma/server.mjs /home/app/export-server.mjs
 COPY --chown=app v2/images/figma/plugin.mjs v2/packages/figma-plugin/src/faster.mjs v2/packages/figma-plugin/src/export.js /home/app/plugin/
+# The page a person signs in on: noVNC's screen, and what the box is doing.
+COPY --chown=app v2/images/figma/screen /home/app/screen
+COPY --chown=app v2/images/figma/open-link.sh /home/app/open-link.sh
 # A Windows checkout may turn line ends into CRLF, which bash cannot run.
-RUN sed -i 's/\r$//' /home/app/start.sh
+RUN sed -i 's/\r$//' start.sh open-link.sh && chmod +x open-link.sh \
+ && ln -s /usr/share/novnc/core /usr/share/novnc/vendor screen/ && ln -s /tmp/state screen/state
 
-WORKDIR /home/app
 EXPOSE 6080 7080
 ENTRYPOINT ["tini", "--"]
 CMD ["bash", "-c", "/home/app/.bun/bin/bun /home/app/export-server.mjs & exec bash /home/app/start.sh"]

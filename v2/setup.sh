@@ -154,6 +154,7 @@ while read -r word rest; do
     CONNECTED) good 'Figma is connected already'; figma=1 ;;
     SCREEN)
       say 'A page with Figma opens. Press "Log in with browser" there and sign in with your Figma account.'
+      say 'Then press "Open the desktop app", once. The page says when it is done.'
       say 'Use an account that can edit the design file, or your own copy of it. You have 10 minutes.'
       open_page "$rest" ;;
     DONE) good 'Signed in to Figma. You can close its page'; figma=1; page="$page/connect-figma/setup?key=$rest" ;;

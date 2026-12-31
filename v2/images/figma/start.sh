@@ -12,10 +12,10 @@ if [ -n "${VNC_PASSWORD:-}" ]; then
   (umask 077; echo "$VNC_PASSWORD" > /tmp/vnc-password)
   # "rm:": x11vnc deletes the file once it has read it.
   x11vnc -display :1 -forever -shared -passwdfile rm:/tmp/vnc-password -localhost -quiet >/dev/null 2>&1 &
-  websockify --web /usr/share/novnc 6080 localhost:5900 >/dev/null 2>&1 &
+  websockify --web ~/screen 6080 localhost:5900 >/dev/null 2>&1 &
 fi
 xdg-mime default firefox.desktop x-scheme-handler/http x-scheme-handler/https text/html
-xdg-mime default figma-linux.desktop x-scheme-handler/figma
+xdg-mime default uim-open-link.desktop x-scheme-handler/figma
 dtwin plugin install >/dev/null 2>&1; mkdir -p ~/dtplugin; cp ~/.config/design-twin/figma-plugin/* ~/dtplugin/
 FIGMA_DAEMON_IDLE_MIN=0 dtwin serve > /tmp/dtwin.log 2>&1 &
 # On a new login the server makes the bridge's token when it starts.

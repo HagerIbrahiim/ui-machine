@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="en">
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width" />
+  <title>Sign in to Figma</title>
+  <style>
+    html,
+    body {
+      margin: 0;
+      height: 100%;
+      background: #1c1115;
+      color: #fff;
+      font:
+        16px/1.5 system-ui,
+        sans-serif;
+    }
+    body {
+      display: flex;
+      flex-direction: column;
+    }
+    #steps {
+      margin: 0;
+      padding: 10px 20px;
+      text-align: center;
+    }
+    #steps.bad {
+      background: #8f2a20;
+    }
+    #screen {
+      flex: 1;
+      min-height: 0;
+    }
+    #cover {
+      position: fixed;
+      inset: 0;
+      display: grid;
+      place-content: center;
+      padding: 24px;
+      text-align: center;
+      background: #1c1115f2;
+    }
+    #cover[hidden] {
+      display: none;
+    }
+    h1 {
+      margin: 0 0 8px;
+      font-size: 32px;
+    }
+    #cover p {
+      margin: 0;
+      font-size: 18px;
+    }
+  </style>
+  <body>
+    <p id="steps">
+      Press <b>Log in with browser</b> and sign in. Then press <b>Open the desktop app</b>, once.
+    </p>
+    <div id="screen"></div>
+    <div id="cover" role="status">
+      <div>
+        <h1 id="title">Opening Figma…</h1>
+        <p id="text"></p>
+      </div>
+    </div>
+    <script type="module" src="screen.js"></script>
+  </body>
+</html>

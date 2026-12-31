@@ -94,8 +94,8 @@ export function FigmaRow({ figma, plugin }: { figma: FigmaView; plugin: boolean 
           {screen && (
             <>
               <p>
-                In the Figma window, press <b>Log in with browser</b> and sign in. The window closes by
-                itself.
+                In the Figma window, press <b>Log in with browser</b> and sign in. Then press{' '}
+                <b>Open the desktop app</b>, once. The window closes by itself.
               </p>
               <p className="mt-2 text-mist">
                 No window?{' '}
