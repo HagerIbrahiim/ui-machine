@@ -54,11 +54,16 @@ Then it builds everything: **20 to 40 minutes** the first time. Leave it open.
 Near the end, a page with Figma opens. Press **Log in with browser** and sign in, once. If you see **Welcome to
 Firefox**, press **Continue**. If it asks to open the Figma app, allow it.
 
+You have **10 minutes** to sign in. Missed it? Nothing breaks: the setup goes on, and you connect Figma later on the
+website, under **Accounts** > **Connect**.
+
 When the script says **All done**, the website opens.
 
 ## Step 4: Open the website
 
-Open <http://localhost:3000> and press **Continue with Bitbucket**, then **Accept**.
+Go on in **the page the script opened**: it carries your Figma sign-in. Press **Continue with Bitbucket**, then **Accept**.
+
+Later, open the website at <http://localhost:3000>.
 
 **That's it.** The website takes you through the rest: connect Claude, add your project, build your first screen.
 
@@ -70,7 +75,11 @@ Open <http://localhost:3000> and press **Continue with Bitbucket**, then **Accep
 |---|---|
 | Start | It starts with the PC. Open <http://localhost:3000> |
 | Stop | In the `v2` folder: `docker compose stop` (start again: `docker compose up -d`) |
-| Update | In the `v2` folder, run the three commands below |
+| Update | Run the four commands below, in this order |
+
+```bash
+cd ~/ui-machine/v2
+```
 
 ```bash
 git pull

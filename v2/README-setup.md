@@ -37,6 +37,10 @@ powershell -ExecutionPolicy Bypass -File C:\ui-machine\v2\setup.ps1
 
 Run this same command any time you need the setup again. It works from any folder.
 
+**Your PC has 16 GB of memory?** It may ask to give Docker more. Press Enter to say yes. When it tells you to, quit Docker
+Desktop (right-click the whale icon near the clock > **Quit**), then press Enter again. This also restarts anything else
+that uses WSL (Linux inside Windows).
+
 It asks for the team's **Bitbucket Secret**. Paste it and press Enter: nothing shows while you paste.
 Treat it like a password: never put it in Git, a group chat or a ticket.
 
@@ -48,11 +52,16 @@ Then it builds everything: **20 to 40 minutes** the first time. Leave it open.
 Near the end, a page with Figma opens. Press **Log in with browser** and sign in, once. If you see **Welcome to
 Firefox**, press **Continue**. If it asks to open the Figma app, allow it.
 
+You have **10 minutes** to sign in. Missed it? Nothing breaks: the setup goes on, and you connect Figma later on the
+website, under **Accounts** > **Connect**.
+
 When the script says **All done**, the website opens.
 
 ## Step 4: Open the website
 
-Open <http://localhost:3000> and press **Continue with Bitbucket**, then **Accept**.
+Go on in **the page the script opened**: it carries your Figma sign-in. Press **Continue with Bitbucket**, then **Accept**.
+
+Later, open the website at <http://localhost:3000>.
 
 **That's it.** The website takes you through the rest: connect Claude, add your project, build your first screen.
 
@@ -64,7 +73,11 @@ Open <http://localhost:3000> and press **Continue with Bitbucket**, then **Accep
 |---|---|
 | Start | Open Docker Desktop, then <http://localhost:3000> |
 | Stop | Quit Docker Desktop |
-| Update | In the `v2` folder, run the three commands below |
+| Update | Run the four commands below, in this order |
+
+```powershell
+cd C:\ui-machine\v2
+```
 
 ```powershell
 git pull
