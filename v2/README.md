@@ -17,7 +17,7 @@ People use the website. Behind it: a database that is also the queue, and a work
 | `packages/build-server` | The build box's only door: build, draw, measure. Masks every answer |
 | `packages/docker-boxes` | Starts the two containers of a job (build box, agent box) on a private network |
 | `packages/design-twin` | Writes the frames a job needs: as the plugin sent them |
-| `packages/figma-plugin` | The plugin people add to their own Figma. It reads the links they paste |
+| `packages/figma-plugin` | The plugin people can add to their own Figma, in place of signing in here |
 | `packages/providers` | GitHub and Bitbucket: repos, branches, pull requests |
 | `packages/auth` | Logging in, sessions, and who may see which project |
 | `packages/store` | PostgreSQL: projects, encrypted values (AES-256-GCM, write-only), jobs = the queue, logs |
@@ -42,8 +42,8 @@ worker ◄─ final check without Claude, clean-up ───┘ ──► new br
 - Claude runs on the **requester's own** subscription. They sign in once on the Accounts page; Claude Code itself
   keeps the login in a Docker volume of that person (`uim-claude-<random id>`), mounted only into their own jobs.
   One running job per person. A usage limit pauses only that person. Design: [`../docs/design-personal-claude.md`](../docs/design-personal-claude.md).
-- The design is read with the **requester's own** Figma. They paste a frame's link, and the plugin in
-  their Figma app reads it before the job starts. No Figma login is kept here. Design: [`../docs/design-personal-figma.md`](../docs/design-personal-figma.md).
+- The design is read with the **requester's own** Figma. They paste a frame's link, and the job opens it in
+  a Figma box with their own login (or the plugin in their Figma app reads it before the job starts). Design: [`../docs/design-personal-figma.md`](../docs/design-personal-figma.md).
 - Both boxes are deleted at the end of the job.
 
 ## Run it on this PC

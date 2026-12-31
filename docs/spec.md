@@ -81,7 +81,7 @@ Speed note: the POC was slow because of **polling** and the **Gradle build**, no
         └──────┬───────────────────────────┘      • build box  (adapter image + secrets)
                │ list frames / thumbnails / export
         ┌──────▼───────┐
-        │ Figma plugin │  in each person's own Figma app; it reads the links they paste
+        │ Figma box    │  signed in by each person; reads the links they paste (or a plugin in their own Figma)
         └──────────────┘
 ```
 
@@ -90,7 +90,7 @@ Speed note: the POC was slow because of **polling** and the **Gradle build**, no
 | Interface | Does | First implementation |
 |---|---|---|
 | `GitProvider` | login, list repos, list branches, clone URL with token, open PR, check admin rights | GitHub, Bitbucket |
-| `DesignSource` | list frames of a page, thumbnails, export frames | Design Twin in the person's Figma plugin; the machine's Figma box for command line jobs |
+| `DesignSource` | list frames of a page, thumbnails, export frames | Design Twin in a Figma box with the person's login, or in their own Figma plugin |
 | `Adapter` | detect stack, list modules, build, render + measure, coding rules for Claude, Docker image, secrets format | `android-compose` (+ a fake adapter for core tests) |
 | `SecretsBox` | save, use at build time, never read back | encrypted table in PostgreSQL (vault later) |
 | `ClaudeAuth` | how the agent box logs in to Claude | each person's own subscription, signed in on the Accounts page ([design](design-personal-claude.md)) |
