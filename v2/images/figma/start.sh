@@ -74,11 +74,17 @@ trap 'say stopping; close_figma; exit 0' TERM INT
 # Only signs a person in. Figma keeps its own login; the browser's (Figma's page, maybe Google) is deleted.
 if [ -z "${FIGMA_FILE_URL:-}" ]; then
   open_figma; say "LOGIN NEEDED: sign in"
-  until signed_in; do
+  while true; do
+    if signed_in; then
+      # Figma writes its login to the disk up to 30 seconds after the sign-in, and not when it closes.
+      say "saving the login"
+      for i in $(seq 30); do has_login && break 2; sleep 2 & wait $!; done
+      close_figma; open_figma; say "LOGIN NEEDED: try again"
+    fi
     if ! figma_up; then open_figma; say "LOGIN NEEDED: sign in"; fi
     sleep 2 & wait $!
   done
-  say "saving the login"; sleep 8; pkill -f '^/opt/ff/firefox'; close_figma; rm -rf ~/.config/mozilla ~/.cache/mozilla
+  sleep 3; pkill -f '^/opt/ff/firefox'; close_figma; rm -rf ~/.config/mozilla ~/.cache/mozilla
   say "SIGNED IN"; while true; do sleep 3600 & wait $!; done
 fi
 

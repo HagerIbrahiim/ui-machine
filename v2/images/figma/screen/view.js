@@ -21,7 +21,7 @@ export const COVER = {
   'sign-in': null,
   again: null,
   'signing-in': ['Signing you in…', 'This takes about 10 seconds. You have nothing to press.'],
-  saving: ['✓ Signed in', 'Saving your login. Leave this page open for about 15 seconds.'],
+  saving: ['✓ Signed in', 'Saving your login. Leave this page open for about 40 seconds.'],
   done: ['✓ Done', 'Your Figma is saved. Close this page and go on in UI Machine.'],
   gone: ['This sign-in is over', 'Close this page. To try again, press Connect next to Figma in UI Machine.'],
 };
