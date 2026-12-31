@@ -2,6 +2,7 @@ import { linkedAccounts } from '@uim/auth';
 import { hasPlugin } from '@uim/store';
 import { disconnectAccount } from '@/lib/actions';
 import { claudeView } from '@/lib/claude';
+import { figmaView } from '@/lib/figma';
 import { machine } from '@/lib/server';
 import { requireUser } from '@/lib/session';
 import { ErrorNote, connectUrl, quietButton } from '@/lib/ui';
@@ -17,9 +18,10 @@ export default async function Accounts({ searchParams }: { searchParams: Promise
   const user = await requireUser();
   const { error } = await searchParams;
   const m = machine();
-  const [linked, claude, plugin] = await Promise.all([
+  const [linked, claude, figma, plugin] = await Promise.all([
     linkedAccounts(m.sql, user.id),
     claudeView(user.id),
+    figmaView(user.id),
     hasPlugin(m.sql, user.id),
   ]);
   return (
@@ -31,7 +33,7 @@ export default async function Accounts({ searchParams }: { searchParams: Promise
         <h2 className="mb-4 font-semibold text-mist">What builds your screens</h2>
         <ul className="grid gap-4">
           <ClaudeRow claude={claude} />
-          <FigmaRow connected={plugin} />
+          <FigmaRow figma={figma} plugin={plugin} />
         </ul>
       </section>
       <section>

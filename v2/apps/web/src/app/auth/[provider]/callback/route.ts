@@ -1,8 +1,8 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import { LoginRefused, SESSION_COOKIE, completeLogin, createSession } from '@uim/auth';
 import type { ProviderId } from '@uim/providers';
-import { isUuid } from '@uim/store';
-import { CONNECT_COOKIE } from '@/lib/connect-cookie';
+import { claimFigma, isUuid } from '@uim/store';
+import { CONNECT_COOKIE, SETUP_COOKIE } from '@/lib/connect-cookie';
 import { machine } from '@/lib/server';
 import { cookieOptions, currentUser } from '@/lib/session';
 import { OAUTH_COOKIE, readPendingLogin, sameState } from '@uim/auth';
@@ -30,12 +30,17 @@ export async function GET(req: NextRequest, ctx: { params: Promise<{ provider: s
   try {
     const tokens = await provider.exchangeCode(code);
     const { userId } = await completeLogin(m.sql, m.keys, provider, tokens, me?.id ?? null);
+    // They signed in to Figma in the setup script just before. A key that is over changes nothing: the home page
+    // then asks for Figma.
+    const setup = req.cookies.get(SETUP_COOKIE)?.value;
+    if (setup) await claimFigma(m.sql, userId, setup);
     // The login started at the Figma plugin's page: back to it.
     const connect = req.cookies.get(CONNECT_COOKIE)?.value;
     const next = me ? '/accounts' : isUuid(connect) ? `/connect-figma?id=${connect}` : '/';
     const res = NextResponse.redirect(new URL(next, m.publicUrl));
     res.cookies.delete({ name: OAUTH_COOKIE, path: '/auth' });
     res.cookies.delete({ name: CONNECT_COOKIE, path: '/auth' });
+    res.cookies.delete({ name: SETUP_COOKIE, path: '/auth' });
     if (!me) {
       const session = await createSession(m.sql, userId);
       res.cookies.set(SESSION_COOKIE, session.token, cookieOptions(session.expiresAt));

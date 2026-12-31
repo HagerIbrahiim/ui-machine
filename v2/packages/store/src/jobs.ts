@@ -12,6 +12,7 @@ export const CHANNEL = {
   cancel: 'uim_cancel',
   logs: 'uim_logs',
   claude: 'uim_claude',
+  figma: 'uim_figma',
 } as const;
 
 export interface JobRow {
@@ -19,7 +20,7 @@ export interface JobRow {
   projectId: number;
   /** Who asked. null when their account is gone. */
   userId: number | null;
-  /** Its frames, read by the requester's own Figma plugin. */
+  /** Its frames, read by the requester's own Figma plugin. Empty: the worker reads them with their Figma login. */
   readIds: string[];
   requester: string;
   lockKey: string;

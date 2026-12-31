@@ -3,6 +3,7 @@
 import { copyFile, mkdir, readFile, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { faster } from './src/faster.mjs';
 
 const here = import.meta.dirname;
 const twin = dirname(dirname(fileURLToPath(import.meta.resolve('@design-twin/dtwin/figma-plugin/code.js'))));
@@ -16,20 +17,8 @@ const [theirs, exports, ours, page, pack] = await Promise.all([
   readFile(join(here, 'src', 'pack.js'), 'utf8'),
 ]);
 // Every export goes through ours, which also works while other windows cover Figma.
-const code = theirs
-  .replace(/\b(node|n)\.exportAsync\(/g, 'uimExport($1, ')
-  // Both are very slow on big pictures, and Figma stands still meanwhile.
-  .replace('function toBase64(bytes) {', '$& return figma.base64Encode(bytes);')
-  .replace('function contentHash(a) {', '$& a = uimShort(a);')
-  // Links that designers attach to a frame: nothing here uses them, and Figma never answers while it is covered.
-  .replace('async function devResources(node) {', '$& return undefined;');
-const expected = [
-  /uimExport\(/,
-  /figma\.base64Encode/,
-  /uimShort\(/,
-  /devResources\(node\) \{ return undefined;/,
-];
-if (/\.exportAsync\(/.test(code) || !expected.every((e) => e.test(code)))
+const code = faster(theirs).replace(/\b(node|n)\.exportAsync\(/g, 'uimExport($1, ');
+if (/\.exportAsync\(/.test(code) || !/uimExport\(/.test(code))
   throw new Error("Design Twin's exports have changed");
 await writeFile(join(dist, 'code.js'), `${exports}\n${code}\n${ours}`);
 // The window is one file, so pack.js goes inside it.

@@ -16,7 +16,8 @@ It runs on your Mac, with your own accounts.
 - A paid Claude subscription (Pro or higher)
 - **Write** access to your project on Bitbucket
 - The team's **Bitbucket Secret**: ask Hager for it
-- A Figma account that can open the design file, and the [Figma desktop app](https://www.figma.com/downloads/) (free)
+- A Figma account that can **edit** the design file, or your own copy of it (in Figma: click the file name >
+  **Duplicate to drafts**). You don't install Figma: it runs inside the machine
 
 ---
 
@@ -49,13 +50,16 @@ Secret. After it, open the website > **Accounts** and press **Connect again** ne
 
 Then it builds everything: **20 to 40 minutes** the first time. Leave it open.
 
+Near the end, a page with Figma opens. Press **Log in with browser** and sign in, once. If you see **Welcome to
+Firefox**, press **Continue**. If it asks to open the Figma app, allow it.
+
 When the script says **All done**, the website opens.
 
 ## Step 4: Open the website
 
 Open <http://localhost:3000> and press **Continue with Bitbucket**, then **Accept**.
 
-**That's it.** The website takes you through the rest: connect Claude, connect Figma, add your project, build your first screen.
+**That's it.** The website takes you through the rest: connect Claude, add your project, build your first screen.
 
 ---
 

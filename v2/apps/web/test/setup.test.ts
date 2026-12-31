@@ -5,8 +5,8 @@ const none: ProviderProblems = { reconnect: [], unavailable: [] };
 let mine: { projects: object[] } & ProviderProblems;
 
 vi.mock('server-only', () => ({}));
-vi.mock('@uim/store', () => ({ hasPlugin: async () => true }));
 vi.mock('../src/lib/claude', () => ({ hasClaude: async () => true }));
+vi.mock('../src/lib/figma', () => ({ figmaWay: async () => 'login' }));
 vi.mock('../src/lib/server', () => ({
   machine: () => ({ sql: async () => [{ any: false }], access: { myProjects: async () => mine } }),
 }));

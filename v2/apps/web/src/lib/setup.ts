@@ -1,7 +1,7 @@
 import 'server-only';
 import { hasProblems } from '@uim/auth';
-import { hasPlugin } from '@uim/store';
 import { hasClaude } from './claude';
+import { figmaWay } from './figma';
 import { machine } from './server';
 
 export type SetupId = 'claude' | 'figma' | 'project' | 'screen';
@@ -20,7 +20,7 @@ export async function setupSteps(userId: number): Promise<SetupStep[]> {
   const { sql, access } = machine();
   const [claude, figma, { projects, ...problems }, [row]] = await Promise.all([
     hasClaude(userId),
-    hasPlugin(sql, userId),
+    figmaWay(userId),
     access.myProjects(userId),
     sql<Array<{ any: boolean }>>`SELECT EXISTS (SELECT 1 FROM jobs WHERE user_id = ${userId}) AS any`,
   ]);
@@ -36,10 +36,10 @@ export async function setupSteps(userId: number): Promise<SetupStep[]> {
     {
       id: 'figma',
       title: 'Connect Figma',
-      why: 'A free plugin reads the frames you link. About three minutes, once only.',
+      why: 'Sign in once, and it reads the frames you link. Nothing to install.',
       action: 'Connect Figma',
-      href: '/figma-plugin',
-      done: figma,
+      href: '/accounts',
+      done: figma !== null,
     },
     {
       id: 'project',

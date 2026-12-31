@@ -9,7 +9,7 @@ const mono = 'font-mono text-[13px] leading-7';
 const STEPS: Array<{ title: string; text: string; picture: ReactNode }> = [
   {
     title: 'It reads the design',
-    text: 'The plugin in your own Figma hands over the frame you linked: every size, colour, text and picture.',
+    text: 'Your own Figma hands over the frame you linked: every size, colour, text and picture.',
     picture: (
       <div className="relative h-60 w-64">
         <div className="absolute inset-0 rounded-lg bg-[#fff8f6] shadow-2xl ring-2 ring-[#d99aa4]">

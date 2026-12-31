@@ -46,6 +46,10 @@ services:
       UIM_EGRESS_CONTAINER: ${UIM_NAME:-uim}-egress
       # Each person's own Claude login, one volume per person.
       UIM_CLAUDE_VOLUME_PREFIX: ${UIM_NAME:-uim}-claude-
+      # Each person's own Figma login, one volume per person. A Figma box runs only while it is needed.
+      UIM_FIGMA_VOLUME_PREFIX: ${UIM_NAME:-uim}-figma-p-
+      # Figma apps reading designs at once. Each needs about 2.5 GB of memory.
+      UIM_FIGMA_AT_ONCE: '${UIM_FIGMA_AT_ONCE:-1}'
       UIM_GRADLE_RO_CACHE: '${GRADLE_CACHE:-}'
       UIM_SELF_CONTAINER: ${UIM_NAME:-uim}-worker
       UIM_SLOTS: '${UIM_SLOTS:-2}'
@@ -99,6 +103,10 @@ services:
   agent:
     build: { context: .., dockerfile: v2/images/agent/Dockerfile }
     image: uim-agent
+    profiles: [images]
+  figma:
+    build: { context: .., dockerfile: v2/images/figma/Dockerfile }
+    image: uim-figma
     profiles: [images]
 
 # Each is a file on this PC that only its owner can read. Never in the repo, never in .env.

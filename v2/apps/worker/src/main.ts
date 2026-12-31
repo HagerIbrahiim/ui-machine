@@ -12,7 +12,7 @@ import {
   type DesignSource,
   type GitProvider,
 } from '@uim/core';
-import { ClaudeLoginBoxes, DockerSandbox } from '@uim/docker-boxes';
+import { ClaudeLoginBoxes, DockerSandbox, FigmaBoxes } from '@uim/docker-boxes';
 import { ProviderAuthError, ProviderUnavailableError, repoGit, type ProviderId } from '@uim/providers';
 import {
   KeyRing,
@@ -26,7 +26,7 @@ import {
   type Sql,
 } from '@uim/store';
 import { ClaudeLogins, claudeFor } from './claude.ts';
-import { figmaFor } from './figma.ts';
+import { FigmaLogins, Turns, figmaFor } from './figma.ts';
 import { Worker } from './worker.ts';
 
 /** Every setting comes from the environment, so the same image runs on a PC or a server. */
@@ -60,6 +60,14 @@ async function main(): Promise<void> {
     volumePrefix: env('UIM_CLAUDE_VOLUME_PREFIX', 'uim-claude-'),
   });
   const claudeLogins = new ClaudeLogins({ sql, keys, boxes: claudeBoxes });
+  const figmaBoxes = new FigmaBoxes({
+    image: env('UIM_FIGMA_IMAGE', 'uim-figma'),
+    volumePrefix: env('UIM_FIGMA_VOLUME_PREFIX', 'uim-figma-p-'),
+    selfContainer: process.env.UIM_SELF_CONTAINER || hostname(),
+  });
+  const figmaLogins = new FigmaLogins({ sql, boxes: figmaBoxes });
+  // An open Figma takes about 2.5 GB of memory.
+  const figmaTurns = new Turns(Number(env('UIM_FIGMA_AT_ONCE', '1')));
   const diskPath = env('UIM_DISK_CHECK_PATH', jobsRoot);
   const gradlePrefix = env('UIM_GRADLE_VOLUME_PREFIX', 'uim-gradle-w');
 
@@ -83,7 +91,7 @@ async function main(): Promise<void> {
       try {
         git = await gitFor(sql, keys, providers, job, (t) => ctx.maskAlso([t]));
         claude = await claudeFor(sql, job, (s) => claudeBoxes.volume(s));
-        design = figmaFor(sql, job);
+        design = await figmaFor(sql, job, figmaBoxes, figmaTurns, ctx);
       } catch (e) {
         if (!(e instanceof StopError)) throw e;
         ctx.log.step(`STOPPED: ${e.reason}`);
@@ -137,12 +145,15 @@ async function main(): Promise<void> {
       console.log(`${signal}: stopping; running jobs go back to the queue`);
       void worker.stop();
       void claudeLogins.stop();
+      void figmaLogins.stop();
     });
   }
   await claudeLogins.start();
+  await figmaLogins.start();
   await worker.start();
   clearInterval(daily);
   await claudeLogins.stop();
+  await figmaLogins.stop();
   await sql.end();
 }
 

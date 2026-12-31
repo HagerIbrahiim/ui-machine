@@ -4,7 +4,7 @@
 #   powershell -ExecutionPolicy Bypass -File .\setup.ps1
 #
 # It checks the PC, asks for the team's Bitbucket Secret, makes the private files,
-# writes v2\.env, then builds and starts everything. Safe to run again: it keeps what is already there
+# writes v2\.env, builds and starts everything, then opens Figma for you to sign in. Safe to run again: it keeps what is already there
 # unless you type a new value. It never prints a secret.
 #
 # Options:  -NoStart   stop after writing the files (do not build or start)
@@ -158,7 +158,7 @@ else { Stop-Setup 'The Bitbucket Secret is needed to log in. Nothing was changed
 # ---------------------------------------------------------------------------------------------------
 Step 'Claude'
 
-Good 'Nothing to do now: you connect your own Claude and Figma on the website, on the Accounts page'
+Good 'Nothing to do now: you connect your own Claude on the website, on the Accounts page'
 
 # ---------------------------------------------------------------------------------------------------
 Step 'Writing v2\.env'
@@ -208,7 +208,30 @@ for ($i = 0; $i -lt 60 -and -not $up; $i++) {
 if (-not $up) { Stop-Setup 'The website did not answer on http://localhost:3000. Run: docker compose logs web worker' }
 Good 'Everything is running'
 
+# ---------------------------------------------------------------------------------------------------
+Step 'Figma'
+
+# Figma runs inside the machine, so nobody installs it. The login goes to the website account opened at the end.
+$page = 'http://localhost:3000'
+$say = @{ done = ''; failed = '' }
+Say '  Opening Figma (about 30 seconds)...'
+docker compose exec -T worker node --import tsx apps/worker/src/figma-setup.ts | ForEach-Object {
+  $word, $rest = "$_".Trim() -split ' ', 2
+  switch ($word) {
+    'CONNECTED' { Good 'Figma is connected already'; $say.done = 'before' }
+    'SCREEN' {
+      Say '  A page with Figma opens. Press "Log in with browser" there and sign in with your Figma account.'
+      Say '  Use an account that can edit the design file, or your own copy of it. You have 10 minutes.'
+      Say "  No page? Open this: $rest"
+      Start-Process $rest
+    }
+    'DONE' { Good 'Signed in to Figma. You can close its page'; $say.done = 'now'; $page = "$page/connect-figma/setup?key=$rest" }
+    'FAILED' { $say.failed = $rest }
+  }
+}
+if (-not $say.done) { Warn "Figma is not connected. $($say.failed) Do it on the website later: Accounts > Connect next to Figma." }
+
 Step 'All done'
-Say '  Opening http://localhost:3000. Press "Continue with Bitbucket", then connect Claude and Figma under Accounts.'
+Say '  Opening the website. Press "Continue with Bitbucket", then connect Claude under Accounts.'
 if ($oldId -and $oldId -ne $bbId) { Say '  The Bitbucket app changed: under Accounts, press "Connect again" next to Bitbucket, once.' }
-Start-Process 'http://localhost:3000'
+Start-Process $page

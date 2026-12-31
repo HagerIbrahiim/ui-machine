@@ -131,9 +131,29 @@ done
 [ -n "$up" ] || stop 'The website did not answer on http://localhost:3000. Run: docker compose logs web worker'
 good 'Everything is running'
 
+# ----------------------------------------------------------------------------------------------------
+step 'Figma'
+
+# Figma runs inside the machine, so nobody installs it. The login goes to the website account opened at the end.
+page=http://localhost:3000
+figma=; why=
+say 'Opening Figma (about 30 seconds)...'
+while read -r word rest; do
+  case "$word" in
+    CONNECTED) good 'Figma is connected already'; figma=1 ;;
+    SCREEN)
+      say 'A page with Figma opens. Press "Log in with browser" there and sign in with your Figma account.'
+      say 'Use an account that can edit the design file, or your own copy of it. You have 10 minutes.'
+      open_page "$rest" ;;
+    DONE) good 'Signed in to Figma. You can close its page'; figma=1; page="$page/connect-figma/setup?key=$rest" ;;
+    FAILED) why=$rest ;;
+  esac
+done < <(docker compose exec -T worker node --import tsx apps/worker/src/figma-setup.ts </dev/null)
+[ -n "$figma" ] || warn "Figma is not connected. $why Do it on the website later: Accounts > Connect next to Figma."
+
 step 'All done'
-say 'Press "Continue with Bitbucket", then connect Claude and Figma under Accounts.'
+say 'Press "Continue with Bitbucket", then connect Claude under Accounts.'
 if [ -n "$old_id" ] && [ "$old_id" != "$bitbucket_id" ]; then
   say 'The Bitbucket app changed: under Accounts, press "Connect again" next to Bitbucket, once.'
 fi
-open_page http://localhost:3000
+open_page "$page"

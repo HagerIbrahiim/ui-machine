@@ -1,6 +1,6 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import { isUuid } from '@uim/store';
-import { CONNECT_COOKIE } from '@/lib/connect-cookie';
+import { CONNECT_COOKIE, connectCookie } from '@/lib/connect-cookie';
 import { onPublicAddress } from '@/lib/public-address';
 import { machine } from '@/lib/server';
 import { currentUser } from '@/lib/session';
@@ -17,12 +17,6 @@ export async function GET(req: NextRequest) {
   if (await currentUser()) return NextResponse.redirect(new URL(`/connect-figma?id=${id}`, publicUrl));
 
   const res = NextResponse.redirect(new URL('/login', publicUrl));
-  res.cookies.set(CONNECT_COOKIE, id, {
-    httpOnly: true,
-    sameSite: 'lax',
-    secure: publicUrl.protocol === 'https:',
-    path: '/auth',
-    maxAge: 600,
-  });
+  res.cookies.set(CONNECT_COOKIE, id, connectCookie(publicUrl));
   return res;
 }
